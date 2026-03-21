@@ -1,0 +1,730 @@
+// ── GBF Roster Viewer — viewer.js ───────────────────────────────────────────
+'use strict';
+
+// ── DB URLs — swap these for your actual hosted URLs ──────────────────────
+const DB_URLS = {
+  characters: 'https://gbf.wiki/Special:CargoExport?tables=characters&fields=id,name,race,type,weapon,gender,rarity,element&format=json&limit=1000',
+  weapons: 'https://gbf.wiki/Special:CargoExport?tables=weapons&fields=id,name,series,type,element&format=json&limit=4000',
+  summons: 'https://gbf.wiki/Special:CargoExport?tables=summons&fields=id,name,series,element&format=json&limit=1000',
+};
+
+// ── State ──────────────────────────────────────────────────────────────────
+const db     = { characters: {}, weapons: {}, summons: {} };
+let roster   = { characters: [], weapons: [], summons: [] };
+let activeTab    = 'characters';
+let activeEl     = 'all';
+let activeEvo    = 'all';
+let activeExtra  = new Set();
+let activeSeries = 'all';
+let activeType   = 'all';
+let activeRace   = 'all';
+let activeWeapon = 'all';
+let activeRarity = 'all';
+let activeSort   = 'stars';   // 'stars' | 'level' | 'name' | 'id'
+let searchQuery  = '';
+let liveTimeout  = null;
+
+// ── Asset CDN ──────────────────────────────────────────────────────────────
+const CDN = 'https://prd-game-a-granbluefantasy.akamaized.net/assets/img/sp/assets';
+const charImg   = (id, tier) => `${CDN}/npc/m/${id}${tier===81?'_81':tier>=4?'_04':tier>=3?'_03':'_01'}.jpg`;
+const weaponImg = id => `${CDN}/weapon/m/${id}.jpg`;
+const summonImg = id => `${CDN}/summon/m/${id}.jpg`;
+
+// ── DB caching ─────────────────────────────────────────────────────────────
+// Each DB is stored in chrome.storage.local as:
+//   db_cache_characters: { data: {...}, synced_at: <timestamp> }
+// On boot we load from cache if available. User can force re-fetch per table.
+
+const DB_CACHE_KEYS = {
+  characters: 'db_cache_characters',
+  weapons:    'db_cache_weapons',
+  summons:    'db_cache_summons',
+};
+
+function ingestDBData(key, data) {
+  db[key] = {};
+  if (Array.isArray(data)) {
+    data.forEach(row => { if (row.id) db[key][String(Number(row.id))] = row; });
+  } else {
+    Object.entries(data).forEach(([id, val]) => {
+      db[key][String(Number(id))] = typeof val === 'string' ? { name: val } : val;
+    });
+  }
+}
+
+// Enrich stored roster items that lack element using the freshly loaded DB.
+// Updates both the in-memory roster and chrome.storage.local.
+async function enrichRosterFromDB(key) {
+  let changed = false;
+  roster[key].forEach(item => {
+    if (!item.element) {
+      const el = (db[key][String(Number(item.master_id))]?.element || '').toLowerCase().trim();
+      if (el) { item.element = el; changed = true; }
+    }
+  });
+  if (changed) await chrome.storage.local.set({ [key]: roster[key] });
+}
+
+// Load all DBs — from cache first, network only if cache is empty
+async function loadDB() {
+  const cacheKeys = Object.values(DB_CACHE_KEYS);
+  const cached    = await chrome.storage.local.get(cacheKeys);
+
+  await Promise.all(Object.entries(DB_URLS).map(async ([key, url]) => {
+    const cacheKey   = DB_CACHE_KEYS[key];
+    const cacheEntry = cached[cacheKey];
+
+    if (cacheEntry?.data && Object.keys(cacheEntry.data).length > 0) {
+      // Cache hit — load from storage
+      ingestDBData(key, cacheEntry.data);
+      await enrichRosterFromDB(key);
+      console.log(`[DB] ${key}: loaded ${Object.keys(db[key]).length} entries from cache (synced ${formatAge(cacheEntry.synced_at)} ago)`);
+    } else {
+      // Cache miss — fetch from network
+      await syncDB(key, url, { silent: true });
+    }
+  }));
+
+  updateSyncPanel();
+}
+
+// Fetch a single DB via background service worker (bypasses CORS) and cache it
+async function syncDB(key, url, { silent = false } = {}) {
+  const btn = document.getElementById(`sync-btn-${key}`);
+  if (btn) { btn.disabled = true; btn.textContent = 'Syncing…'; }
+
+  try {
+    // Ask background.js to do the fetch — it has no CORS restrictions
+    const result = await chrome.runtime.sendMessage({ type: 'FETCH_DB', url });
+    if (!result.ok) throw new Error(result.error);
+
+    const data = result.data;
+    ingestDBData(key, data);
+    await enrichRosterFromDB(key);
+
+    await chrome.storage.local.set({
+      [DB_CACHE_KEYS[key]]: { data, synced_at: Date.now() },
+    });
+
+    console.log(`[DB] ${key}: synced ${Object.keys(db[key]).length} entries`);
+    if (!silent) {
+      showStatus(`✅ ${capitalize(key)} DB synced — ${Object.keys(db[key]).length} entries`, 'success');
+      updateSyncPanel();
+      rebuildDynamicFilters();
+      render();
+    }
+  } catch (e) {
+    console.warn(`[DB] Failed to sync ${key}:`, e.message);
+    if (!silent) showStatus(`❌ Failed to sync ${key} DB: ${e.message}`, 'error');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Sync'; }
+  }
+}
+
+// Update the sync panel timestamps
+async function updateSyncPanel() {
+  const cacheKeys = Object.values(DB_CACHE_KEYS);
+  const cached    = await chrome.storage.local.get(cacheKeys);
+
+  Object.entries(DB_CACHE_KEYS).forEach(([key, cacheKey]) => {
+    const entry   = cached[cacheKey];
+    const countEl = document.getElementById(`sync-count-${key}`);
+    const ageEl   = document.getElementById(`sync-age-${key}`);
+    const count   = Object.keys(db[key]).length;
+
+    if (countEl) countEl.textContent = count > 0 ? `${count} entries` : 'Not loaded';
+    if (ageEl)   ageEl.textContent   = entry?.synced_at ? `Last synced: ${formatAge(entry.synced_at)} ago` : 'Never synced';
+  });
+}
+
+function formatAge(ts) {
+  if (!ts) return '?';
+  const s = Math.floor((Date.now() - ts) / 1000);
+  if (s < 60)   return `${s}s`;
+  if (s < 3600) return `${Math.floor(s/60)}m`;
+  if (s < 86400) return `${Math.floor(s/3600)}h`;
+  return `${Math.floor(s/86400)}d`;
+}
+
+function capitalize(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+
+// ── DB lookup helpers ──────────────────────────────────────────────────────
+function dbGet(type, master_id)   { return db[type][String(Number(master_id))] || db[type][String(master_id)] || null; }
+function getName(type, id)         { return dbGet(type, id)?.name    || null; }
+function getSeries(type, id)       { return dbGet(type, id)?.series  || null; }
+function getCharType(id)           { return dbGet('characters', id)?.type   || null; }
+function getCharRace(id)           { return dbGet('characters', id)?.race   || []; }
+function getCharWeapon(id)         { return dbGet('characters', id)?.weapon || []; }
+function getWeaponType(id)         { return dbGet('weapons', id)?.type      || null; }
+function getRarity(type, id)       { return dbGet(type, id)?.rarity        || null; }
+function getElement(type, item)    { return item.element || dbGet(type, item.master_id)?.element?.toLowerCase() || ''; }
+
+// ── Load roster from chrome.storage.local ─────────────────────────────────
+async function loadFromStorage() {
+  const res = await chrome.storage.local.get(['characters', 'weapons', 'summons', 'pagination', 'session_added']);
+  roster = {
+    characters: res.characters || [],
+    weapons:    res.weapons    || [],
+    summons:    res.summons    || [],
+  };
+  updateStats(res.session_added || 0, res.pagination);
+  const hasData = roster.characters.length || roster.weapons.length || roster.summons.length;
+  document.getElementById('empty-state').style.display = hasData ? 'none' : '';
+  document.getElementById('content').style.display     = hasData ? ''     : 'none';
+  rebuildDynamicFilters();
+  render();
+}
+
+// ── Live updates — listen to storage changes from content script ───────────
+chrome.storage.onChanged.addListener(async (changes, area) => {
+  if (area !== 'local') return;
+
+  const rosterKeys = ['characters', 'weapons', 'summons'].filter(k => changes[k]);
+  rosterKeys.forEach(k => { roster[k] = changes[k].newValue || []; });
+
+  // Enrich any newly-arrived items that have no element yet
+  if (rosterKeys.length) {
+    await Promise.all(rosterKeys.map(k => enrichRosterFromDB(k)));
+  }
+
+  const hasData = roster.characters.length || roster.weapons.length || roster.summons.length;
+  document.getElementById('empty-state').style.display = hasData ? 'none' : '';
+  document.getElementById('content').style.display     = hasData ? ''     : 'none';
+
+  // Flash live badge
+  const badge = document.getElementById('live-badge');
+  badge.classList.add('active');
+  clearTimeout(liveTimeout);
+  liveTimeout = setTimeout(() => badge.classList.remove('active'), 3000);
+
+  // Update session counter and pagination
+  const sessionAdded = changes.session_added?.newValue || 0;
+  const pagination   = changes.pagination?.newValue    || null;
+  updateStats(sessionAdded, pagination);
+
+  rebuildDynamicFilters();
+  render();
+});
+
+function updateStats(sessionAdded, pagination) {
+  document.getElementById('stat-chars').textContent   = roster.characters.length;
+  document.getElementById('stat-weapons').textContent = roster.weapons.length;
+  document.getElementById('stat-summons').textContent = roster.summons.length;
+
+  const sessionEl = document.getElementById('session-stat');
+  if (sessionAdded > 0) {
+    sessionEl.style.display = '';
+    document.getElementById('stat-session').textContent = `+${sessionAdded}`;
+  }
+
+  if (pagination?.current) {
+    document.getElementById('page-info').textContent =
+      `Page ${pagination.current}/${pagination.last || '?'} · ${pagination.type || ''}`;
+  }
+}
+
+// ── Tabs ────────────────────────────────────────────────────────────────────
+document.querySelectorAll('.tab').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    activeTab = btn.dataset.tab;
+    activeEl = activeEvo = activeSeries = activeType = activeRace = activeWeapon = activeRarity = 'all';
+    activeSort = 'stars';
+    activeExtra.clear();
+    document.querySelectorAll('[data-el]').forEach(p  => p.classList.toggle('active', p.dataset.el  === 'all'));
+    document.querySelectorAll('[data-evo]').forEach(p => p.classList.toggle('active', p.dataset.evo === 'all'));
+    document.querySelectorAll('[data-extra]').forEach(p => p.classList.remove('active'));
+    document.getElementById('ring-filter').style.display = activeTab === 'characters' ? '' : 'none';
+    document.getElementById('sort-select').value = 'stars';
+    rebuildDynamicFilters();
+    render();
+  });
+});
+
+// ── Element pills ──────────────────────────────────────────────────────────
+document.getElementById('element-filters').addEventListener('click', e => {
+  const pill = e.target.closest('[data-el]');
+  if (!pill) return;
+  activeEl = pill.dataset.el;
+  document.querySelectorAll('[data-el]').forEach(p => p.classList.toggle('active', p.dataset.el === activeEl));
+  render();
+});
+
+// ── Evo pills ──────────────────────────────────────────────────────────────
+document.getElementById('evo-filters').addEventListener('click', e => {
+  const pill = e.target.closest('[data-evo]');
+  if (!pill) return;
+  activeEvo = pill.dataset.evo;
+  document.querySelectorAll('[data-evo]').forEach(p => p.classList.toggle('active', p.dataset.evo === activeEvo));
+  render();
+});
+
+// ── Extra pills ────────────────────────────────────────────────────────────
+document.getElementById('extra-filters').addEventListener('click', e => {
+  const pill = e.target.closest('[data-extra]');
+  if (!pill) return;
+  const key = pill.dataset.extra;
+  if (activeExtra.has(key)) { activeExtra.delete(key); pill.classList.remove('active'); }
+  else { activeExtra.add(key); pill.classList.add('active'); }
+  render();
+});
+
+// ── Dynamic selects ────────────────────────────────────────────────────────
+document.getElementById('series-select').addEventListener('change',      e => { activeSeries = e.target.value; render(); });
+document.getElementById('type-select').addEventListener('change',        e => { activeType   = e.target.value; render(); });
+document.getElementById('char-type-select').addEventListener('change',   e => { activeType   = e.target.value; render(); });
+document.getElementById('char-race-select').addEventListener('change',   e => { activeRace   = e.target.value; render(); });
+document.getElementById('char-weapon-select').addEventListener('change', e => { activeWeapon = e.target.value; render(); });
+document.getElementById('rarity-select').addEventListener('change',      e => { activeRarity = e.target.value; render(); });
+document.getElementById('sort-select').addEventListener('change',        e => { activeSort   = e.target.value; render(); });
+document.getElementById('sync-btn-characters').addEventListener('click', () => syncDB('characters', DB_URLS.characters));
+document.getElementById('sync-btn-weapons').addEventListener('click',    () => syncDB('weapons',    DB_URLS.weapons));
+document.getElementById('sync-btn-summons').addEventListener('click',    () => syncDB('summons',    DB_URLS.summons));
+
+// ── Size toggle ─────────────────────────────────────────────────────────────
+let activeSize = 'full';
+document.getElementById('size-full').addEventListener('click', () => {
+  activeSize = 'full';
+  document.getElementById('size-full').classList.add('active');
+  document.getElementById('size-compact').classList.remove('active');
+  render();
+});
+document.getElementById('size-compact').addEventListener('click', () => {
+  activeSize = 'compact';
+  document.getElementById('size-compact').classList.add('active');
+  document.getElementById('size-full').classList.remove('active');
+  render();
+});
+
+// ── Search ─────────────────────────────────────────────────────────────────
+document.getElementById('search').addEventListener('input', e => {
+  searchQuery = e.target.value.trim().toLowerCase();
+  render();
+});
+
+// ── Dynamic filter dropdowns ───────────────────────────────────────────────
+function buildSelect(id, opts, activeVal, placeholder) {
+  const sel = document.getElementById(id);
+  sel.innerHTML = `<option value="all">${placeholder}</option>` +
+    opts.map(o => `<option value="${o}"${activeVal===o?' selected':''}>${o}</option>`).join('');
+}
+function collectUnique(items, fn) {
+  const s = new Set();
+  items.forEach(i => { const v = fn(i); if (Array.isArray(v)) v.forEach(x => s.add(x)); else if (v) s.add(v); });
+  return [...s].sort();
+}
+
+function rebuildDynamicFilters() {
+  const items = roster[activeTab] || [];
+  const isChar    = activeTab === 'characters';
+  const isWeapon  = activeTab === 'weapons';
+
+  document.getElementById('char-type-wrap').style.display   = isChar ? '' : 'none';
+  document.getElementById('char-race-wrap').style.display   = isChar ? '' : 'none';
+  document.getElementById('char-weapon-wrap').style.display = isChar ? '' : 'none';
+
+  if (isChar) {
+    buildSelect('char-type-select',   collectUnique(items, i => getCharType(i.master_id)),   activeType,   'All Types');
+    buildSelect('char-race-select',   collectUnique(items, i => getCharRace(i.master_id)),   activeRace,   'All Races');
+    buildSelect('char-weapon-select', collectUnique(items, i => getCharWeapon(i.master_id)), activeWeapon, 'All Weapons');
+  }
+
+  const typeWrap = document.getElementById('type-filter-wrap');
+  typeWrap.style.display = isWeapon ? '' : 'none';
+  if (isWeapon) {
+    const opts = collectUnique(items, i => getWeaponType(i.image_id || i.master_id));
+    if (opts.length) buildSelect('type-select', opts, activeType, 'All Types');
+    else typeWrap.style.display = 'none';
+  }
+
+  const seriesOpts = collectUnique(items, i => getSeries(activeTab, i.master_id));
+  const seriesWrap = document.getElementById('series-filter-wrap');
+  if (seriesOpts.length && !isChar) {
+    seriesWrap.style.display = '';
+    buildSelect('series-select', seriesOpts, activeSeries, 'All Series');
+  } else {
+    seriesWrap.style.display = 'none';
+    activeSeries = 'all';
+  }
+
+  // Rarity — all tabs, from DB
+  const rarityOrder = ['SSR', 'SR', 'R'];
+  const rarityOpts  = rarityOrder.filter(r =>
+    items.some(i => getRarity(activeTab, i.master_id) === r)
+  );
+  const rarityWrap = document.getElementById('rarity-filter-wrap');
+  if (rarityOpts.length) {
+    rarityWrap.style.display = '';
+    buildSelect('rarity-select', rarityOpts, activeRarity, 'All Rarities');
+  } else {
+    rarityWrap.style.display = 'none';
+    activeRarity = 'all';
+  }
+}
+
+// ── Render ─────────────────────────────────────────────────────────────────
+function render() {
+  const grid       = document.getElementById('grid');
+  const countLabel = document.getElementById('count-label');
+  document.getElementById('section-label').textContent = activeTab.charAt(0).toUpperCase() + activeTab.slice(1);
+  grid.className = 'grid'
+    + (activeTab === 'weapons' ? ' weapons' : '')
+    + (activeSize === 'compact' ? ' compact' : '');
+
+  let items = roster[activeTab] || [];
+  if (activeEl !== 'all')    items = items.filter(i => getElement(activeTab, i) === activeEl);
+  if (activeEvo !== 'all')   items = items.filter(i => String(i.evolution) === activeEvo);
+  if (activeExtra.has('used')) items = items.filter(i => i.is_used);
+  if (activeExtra.has('ring')) items = items.filter(i => i.has_npcaugment);
+  if (activeSeries !== 'all') items = items.filter(i => getSeries(activeTab, i.master_id) === activeSeries);
+
+  if (activeTab === 'characters') {
+    if (activeType   !== 'all') items = items.filter(i => getCharType(i.master_id) === activeType);
+    if (activeRace   !== 'all') items = items.filter(i => getCharRace(i.master_id).includes(activeRace));
+    if (activeWeapon !== 'all') items = items.filter(i => getCharWeapon(i.master_id).includes(activeWeapon));
+  }
+  if (activeTab === 'weapons' && activeType !== 'all') {
+    items = items.filter(i => getWeaponType(i.image_id || i.master_id) === activeType);
+  }
+
+  if (searchQuery) {
+    items = items.filter(i => {
+      const name = getName(activeTab, i.master_id) || '';
+      return name.toLowerCase().includes(searchQuery)
+          || i.master_id?.toLowerCase().includes(searchQuery)
+          || i.instance_id?.toLowerCase().includes(searchQuery);
+    });
+  }
+
+  if (activeRarity !== 'all') {
+    items = items.filter(i => getRarity(activeTab, i.master_id) === activeRarity);
+  }
+
+  // Sort
+  const RARITY_RANK = { SSR: 3, SR: 2, R: 1 };
+  items = [...items].sort((a, b) => {
+    switch (activeSort) {
+      case 'name': {
+        const na = getName(activeTab, a.master_id) || a.master_id;
+        const nb = getName(activeTab, b.master_id) || b.master_id;
+        return na.localeCompare(nb);
+      }
+      case 'id':
+        return a.master_id.localeCompare(b.master_id);
+      case 'level':
+        return b.level - a.level || b.evolution - a.evolution;
+      case 'stars':
+      default:
+        return (b.evolution - a.evolution) || (b.level - a.level);
+    }
+  });
+  countLabel.textContent = `${items.length} shown`;
+
+  if (!items.length) {
+    grid.innerHTML = '<div style="padding:40px;text-align:center;color:var(--text-dim);font-size:13px">No items match the current filters.</div>';
+    return;
+  }
+
+  grid.innerHTML = '';
+  items.forEach(item => grid.appendChild(makeCard(item, activeTab)));
+}
+
+// ── Card ───────────────────────────────────────────────────────────────────
+function makeCard(item, type) {
+  const card = document.createElement('div');
+  const el = getElement(type, item);
+  card.className = `card ${el}`;
+
+  let imgSrc;
+  if (type === 'characters') imgSrc = charImg(item.master_id, item.art_tier);
+  else if (type === 'weapons') imgSrc = weaponImg(item.image_id || item.master_id);
+  else imgSrc = summonImg(item.master_id);
+
+  const img = document.createElement('img');
+  img.className = 'card-img';
+  img.src = imgSrc;
+  img.alt = getName(type, item.master_id) || item.master_id;
+  img.onerror = function () {
+    this.style.display = 'none';
+    const fb = document.createElement('div');
+    fb.className = 'card-img-fallback';
+    fb.textContent = getName(type, item.master_id) || item.master_id;
+    card.insertBefore(fb, card.firstChild);
+  };
+  card.appendChild(img);
+
+  if (item.is_used) {
+    const dot = document.createElement('div');
+    dot.className = 'in-use-dot';
+    card.appendChild(dot);
+  }
+
+  const info    = document.createElement('div');
+  info.className = 'card-info';
+  const evoNum  = item.evolution || 0;
+  const evoClass = evoNum >= 6 ? 'evo6' : evoNum >= 5 ? 'evo5' : 'evo4';
+  const evoStars = '★'.repeat(evoNum) + (evoNum < 6 ? '☆'.repeat(6 - evoNum) : '');
+  const name    = getName(type, item.master_id);
+  const charType = type === 'characters' ? getCharType(item.master_id) : null;
+  const series  = getSeries(type, item.master_id);
+
+  info.innerHTML = `
+    ${name     ? `<div class="card-name">${name}</div>` : ''}
+    ${charType ? `<div class="card-series">${charType}</div>` : series ? `<div class="card-series">${series}</div>` : ''}
+    <div class="card-evo ${evoClass}">${evoStars}</div>
+    <div class="card-level">Lv ${item.level}${item.phase ? ' · P' + item.phase : ''}</div>
+  `;
+
+  const badges = document.createElement('div');
+  badges.className = 'card-badges';
+  if (type === 'characters') {
+    if (item.has_npcaugment)   badges.innerHTML += '<span class="badge ring">Ring</span>';
+    if (item.arousal_level > 1) badges.innerHTML += `<span class="badge arousal">T${item.arousal_level}</span>`;
+    if (item.is_mypage)         badges.innerHTML += '<span class="badge mypage">Party</span>';
+  }
+  if (type === 'weapons') {
+    if (item.phase > 0)           badges.innerHTML += `<span class="badge phase">P${item.phase}</span>`;
+    if (item.arousal_level > 0)   badges.innerHTML += `<span class="badge arousal">A${item.arousal_level}</span>`;
+    if (item.bonus_attack > 0)    badges.innerHTML += `<span class="badge augment">+${item.bonus_attack}ATK</span>`;
+    if (item.augment?.length > 0) badges.innerHTML += `<span class="badge augment">AUG</span>`;
+  }
+  if (type === 'summons') {
+    if (item.quality > 0) badges.innerHTML += `<span class="badge quality">Q${item.quality}</span>`;
+    if (item.is_mypage)   badges.innerHTML += '<span class="badge mypage">Main</span>';
+  }
+  info.appendChild(badges);
+  card.appendChild(info);
+  card.addEventListener('click', () => showDetail(item, type, imgSrc));
+  return card;
+}
+
+// ── Detail panel ───────────────────────────────────────────────────────────
+function showDetail(item, type, imgSrc) {
+  document.getElementById('detail-img').src = imgSrc;
+  document.getElementById('detail-panel').classList.add('open');
+  document.getElementById('detail-overlay').classList.add('open');
+
+  const name    = getName(type, item.master_id);
+  const series  = getSeries(type, item.master_id);
+  const wtype   = type === 'weapons'    ? getWeaponType(item.image_id || item.master_id) : null;
+  const ctype   = type === 'characters' ? getCharType(item.master_id)   : null;
+  const crace   = type === 'characters' ? getCharRace(item.master_id)   : [];
+  const cweapon = type === 'characters' ? getCharWeapon(item.master_id) : [];
+
+  let rows = [];
+  if (type === 'characters') {
+    rows = [
+      ['Master ID',   item.master_id],
+      ['Element',     item.element],
+      ['Uncap',       `${item.evolution}★`],
+      ['Level',       item.level],
+      ['Type',        ctype || '—'],
+      ['Race',        crace.length  ? crace.join(', ')  : '—'],
+      ['Weapon',      cweapon.length ? cweapon.join(', ') : '—'],
+      ['Arousal',     item.arousal_level > 0 ? `Level ${item.arousal_level}` : '—'],
+      ['Ring',        item.has_npcaugment ? '✓' : '—'],
+      ['In Use',      item.is_used ? '✓' : '—'],
+      ['Instance ID', item.instance_id],
+    ];
+  } else if (type === 'weapons') {
+    rows = [
+      ['Master ID',   item.master_id],
+      ['Element',     item.element],
+      ['Uncap',       `${item.evolution}★`],
+      ['Level',       item.level],
+      ['Phase',       item.phase || 0],
+      ['Skill Lv',    item.skill_level],
+      ['Series',      series || groupName(item.group)],
+      ['Type',        wtype || '—'],
+      ['Arousal',     item.arousal_level > 0 ? `Lv ${item.arousal_level}/${item.arousal_max_level} (${item.arousal_form_name||'?'})` : '—'],
+      ['Bonus ATK',   item.bonus_attack || 0],
+      ['Bonus HP',    item.bonus_hp || 0],
+      ['In Use',      item.is_used ? '✓' : '—'],
+      ['Instance ID', item.instance_id],
+    ];
+  } else {
+    rows = [
+      ['Master ID',   item.master_id],
+      ['Element',     item.element],
+      ['Uncap',       `${item.evolution}★`],
+      ['Level',       item.level],
+      ['Phase',       item.phase || 0],
+      ['Quality',     item.quality || 0],
+      ['Series',      series || '—'],
+      ['Main/Sub',    item.is_mypage ? '✓' : '—'],
+      ['In Use',      item.is_used ? '✓' : '—'],
+      ['Premium',     item.sold_price == 0 ? '✓' : '—'],
+      ['Instance ID', item.instance_id],
+    ];
+  }
+
+  document.getElementById('detail-body').innerHTML = `
+    <div class="detail-id">${type.slice(0,-1).toUpperCase()}</div>
+    ${name ? `<div class="detail-name">${name}</div>` : ''}
+    <div class="detail-element ${item.element}">${item.element || '—'}</div>
+    ${rows.map(([l,v]) => `<div class="detail-row"><span class="label">${l}</span><span class="value">${v}</span></div>`).join('')}
+    ${type === 'weapons' && item.skill1 ? `
+      <div class="detail-row"><span class="label">Skill 1</span><span class="value" style="font-size:10px">${item.skill1}</span></div>
+      ${item.skill2 ? `<div class="detail-row"><span class="label">Skill 2</span><span class="value" style="font-size:10px">${item.skill2}</span></div>` : ''}
+      ${item.skill3 ? `<div class="detail-row"><span class="label">Skill 3</span><span class="value" style="font-size:10px">${item.skill3}</span></div>` : ''}
+    ` : ''}
+    ${type === 'weapons' && item.augment?.length ? `
+      <div class="augment-list">${item.augment.map(a => `<div>Skill ${a.skill_id} ${a.show_value}</div>`).join('')}</div>
+    ` : ''}
+  `;
+}
+
+document.getElementById('detail-close').addEventListener('click', closeDetail);
+document.getElementById('detail-overlay').addEventListener('click', closeDetail);
+function closeDetail() {
+  document.getElementById('detail-panel').classList.remove('open');
+  document.getElementById('detail-overlay').classList.remove('open');
+}
+
+// ── Import / Export / Clear ────────────────────────────────────────────────
+
+function downloadJSON(payload, filename) {
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url  = URL.createObjectURL(blob);
+  const a    = document.createElement('a');
+  a.href = url; a.download = filename; a.click();
+  URL.revokeObjectURL(url);
+}
+
+// Smart import — detects file type from the `type` field and routes accordingly
+document.getElementById('import-btn').addEventListener('click', () => {
+  document.getElementById('import-input').click();
+});
+
+document.getElementById('import-input').addEventListener('change', async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  e.target.value = '';
+
+  try {
+    const data = JSON.parse(await file.text());
+
+    if (data.type === 'gbf_database') {
+      await importDatabase(data);
+    } else {
+      await importRoster(data);
+    }
+  } catch (err) {
+    showStatus('❌ Invalid JSON file', 'error');
+  }
+});
+
+async function importRoster(data) {
+  const existing = await chrome.storage.local.get(['characters', 'weapons', 'summons']);
+  const merged   = {
+    characters: existing.characters || [],
+    weapons:    existing.weapons    || [],
+    summons:    existing.summons    || [],
+  };
+  let added = 0;
+  ['characters', 'weapons', 'summons'].forEach(key => {
+    if (!Array.isArray(data[key])) return;
+    data[key].forEach(item => {
+      if (!merged[key].find(x => x.instance_id === item.instance_id)) {
+        merged[key].push(item);
+        added++;
+      }
+    });
+  });
+  await chrome.storage.local.set({ ...merged, last_updated: Date.now() });
+  showStatus(`✅ Roster imported — ${added} new items added`, 'success');
+}
+
+async function importDatabase(data) {
+  const keys   = ['characters', 'weapons', 'summons'];
+  const update = {};
+  let total    = 0;
+
+  keys.forEach(key => {
+    if (!data[key] || typeof data[key] !== 'object') return;
+    update[DB_CACHE_KEYS[key]] = { data: data[key], synced_at: data.exported_at ? new Date(data.exported_at).getTime() : Date.now() };
+    ingestDBData(key, data[key]);
+    total += Object.keys(db[key]).length;
+  });
+
+  await Promise.all(keys.filter(k => data[k]).map(k => enrichRosterFromDB(k)));
+
+  await chrome.storage.local.set(update);
+  updateSyncPanel();
+  rebuildDynamicFilters();
+  render();
+  showStatus(`✅ Database imported — ${total} total entries loaded`, 'success');
+}
+
+// Export roster
+document.getElementById('export-btn').addEventListener('click', async () => {
+  const res = await chrome.storage.local.get(['characters', 'weapons', 'summons']);
+  downloadJSON({
+    type:        'gbf_roster',
+    exported_at: new Date().toISOString(),
+    characters:  res.characters || [],
+    weapons:     res.weapons    || [],
+    summons:     res.summons    || [],
+  }, `gbf_roster_${new Date().toISOString().slice(0,10)}.json`);
+  showStatus('✅ Roster exported', 'success');
+});
+
+// Export database (all 3 DBs as one file)
+document.getElementById('export-db-btn').addEventListener('click', async () => {
+  const cacheKeys = Object.values(DB_CACHE_KEYS);
+  const cached    = await chrome.storage.local.get(cacheKeys);
+
+  const hasAny = Object.values(DB_CACHE_KEYS).some(k => cached[k]?.data);
+  if (!hasAny) {
+    showStatus('❌ No database loaded — sync at least one DB first', 'error');
+    return;
+  }
+
+  const payload = {
+    type:        'gbf_database',
+    exported_at: new Date().toISOString(),
+  };
+  Object.entries(DB_CACHE_KEYS).forEach(([key, cacheKey]) => {
+    payload[key] = cached[cacheKey]?.data || {};
+  });
+
+  downloadJSON(payload, `gbf_database_${new Date().toISOString().slice(0,10)}.json`);
+  showStatus('✅ Database exported', 'success');
+});
+
+// Clear roster only
+document.getElementById('clear-btn').addEventListener('click', async () => {
+  if (!confirm('Clear all captured roster data? This cannot be undone.')) return;
+  await chrome.storage.local.set({ characters: [], weapons: [], summons: [], session_added: 0, pagination: {} });
+  showStatus('🗑 Roster cleared', 'success');
+});
+
+// ── Status bar ─────────────────────────────────────────────────────────────
+let statusTimeout;
+function showStatus(msg, type = 'success', ms = 4000) {
+  const bar = document.getElementById('status-bar');
+  const txt = document.getElementById('status-text');
+  bar.className = `status-bar ${type}`;
+  txt.textContent = msg;
+  clearTimeout(statusTimeout);
+  statusTimeout = setTimeout(() => { bar.className = 'status-bar hidden'; }, ms);
+}
+
+// ── Group name fallback (weapons without DB) ───────────────────────────────
+function groupName(g) {
+  const map = {
+    '2':'M2 Alt','3':'Seraphic','6':'M2','7':'Ultima','9':'Class',
+    '10':'Revans','11':'M1 Variant','12':'M1 Variant','13':'SP Limit',
+    '14':'Proven/Evoker','16':'Hollowsky','17':'Genesis','18':'Cosmos',
+    '19':'Special Primal','20':'Revans Alt','22':'Diaspora','23':'Evoker',
+    '24':'UBaha','25':'Celestial','26':'Special','28':'Sephira'
+  };
+  return map[String(g)] || (g ? `Group ${g}` : '—');
+}
+
+// ── Boot ───────────────────────────────────────────────────────────────────
+(async () => {
+  await loadDB();
+  await loadFromStorage();
+})();

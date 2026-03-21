@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GBF Roster</title>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;900&family=Rajdhani:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="viewer.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- ── HEADER ── -->
+  <header>
+    <div class="logo-mark"></div>
+    <div class="header-title">
+      <h1>GBF <span>Roster</span></h1>
+      <div class="live-badge" id="live-badge">
+        <span class="live-dot"></span> LIVE
+      </div>
+    </div>
+
+    <div class="header-stats" id="header-stats">
+      <div class="hstat">
+        <div class="hstat-val" id="stat-chars">—</div>
+        <div class="hstat-label">Characters</div>
+      </div>
+      <div class="hstat">
+        <div class="hstat-val" id="stat-weapons">—</div>
+        <div class="hstat-label">Weapons</div>
+      </div>
+      <div class="hstat">
+        <div class="hstat-val" id="stat-summons">—</div>
+        <div class="hstat-label">Summons</div>
+      </div>
+      <div class="hstat" id="session-stat" style="display:none">
+        <div class="hstat-val session-val" id="stat-session">+0</div>
+        <div class="hstat-label">This Session</div>
+      </div>
+    </div>
+
+    <div class="header-actions">
+      <button class="action-btn" id="import-btn" title="Import JSON">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        Import
+      </button>
+      <button class="action-btn" id="export-btn" title="Export JSON">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+        Export
+      </button>
+      <button class="action-btn danger" id="clear-btn" title="Clear all data">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
+        Clear
+      </button>
+      <input type="file" id="import-input" accept=".json" style="display:none">
+    </div>
+  </header>
+
+  <!-- ── SYNC PANEL ── -->
+  <div id="sync-panel">
+    <div class="sync-title">Database</div>
+    <div class="sync-rows">
+      <div class="sync-row">
+        <div class="sync-info">
+          <span class="sync-label">Characters</span>
+          <span class="sync-meta"><span id="sync-count-characters">—</span> · <span id="sync-age-characters">—</span></span>
+        </div>
+        <button class="sync-btn" id="sync-btn-characters">Sync</button>
+      </div>
+      <div class="sync-row">
+        <div class="sync-info">
+          <span class="sync-label">Weapons</span>
+          <span class="sync-meta"><span id="sync-count-weapons">—</span> · <span id="sync-age-weapons">—</span></span>
+        </div>
+        <button class="sync-btn" id="sync-btn-weapons">Sync</button>
+      </div>
+      <div class="sync-row">
+        <div class="sync-info">
+          <span class="sync-label">Summons</span>
+          <span class="sync-meta"><span id="sync-count-summons">—</span> · <span id="sync-age-summons">—</span></span>
+        </div>
+        <button class="sync-btn" id="sync-btn-summons">Sync</button>
+      </div>
+    </div>
+    <button class="sync-btn export-db-btn" id="export-db-btn" title="Export all 3 DBs as one file">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:11px;height:11px;margin-right:4px;vertical-align:middle"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+      Export DB
+    </button>
+  </div>
+
+  <!-- ── STATUS BAR ── -->
+  <div id="status-bar" class="status-bar hidden">
+    <span id="status-text"></span>
+  </div>
+
+  <!-- ── CONTROLS ── -->
+  <div class="controls" id="controls">
+    <div class="tab-group">
+      <button class="tab active" data-tab="characters">Characters</button>
+      <button class="tab" data-tab="weapons">Weapons</button>
+      <button class="tab" data-tab="summons">Summons</button>
+    </div>
+
+    <div class="filter-group" id="element-filters">
+      <button class="pill all active" data-el="all">All</button>
+      <button class="pill fire"  data-el="fire">🔥</button>
+      <button class="pill water" data-el="water">💧</button>
+      <button class="pill earth" data-el="earth">🌿</button>
+      <button class="pill wind"  data-el="wind">🌪</button>
+      <button class="pill light" data-el="light">✨</button>
+      <button class="pill dark"  data-el="dark">🌑</button>
+    </div>
+
+    <div class="filter-group" id="evo-filters">
+      <button class="pill all active" data-evo="all">All ★</button>
+      <button class="pill all" data-evo="6">6★</button>
+      <button class="pill all" data-evo="5">5★</button>
+      <button class="pill all" data-evo="4">4★</button>
+    </div>
+
+    <div class="filter-group" id="extra-filters">
+      <button class="pill all" data-extra="used">In Use</button>
+      <button class="pill all" data-extra="ring" id="ring-filter">Ring</button>
+    </div>
+
+    <!-- Dynamic dropdowns injected by JS -->
+    <div class="filter-group" id="char-type-wrap"     style="display:none"><select id="char-type-select"   class="filter-select"></select></div>
+    <div class="filter-group" id="char-race-wrap"     style="display:none"><select id="char-race-select"   class="filter-select"></select></div>
+    <div class="filter-group" id="char-weapon-wrap"   style="display:none"><select id="char-weapon-select" class="filter-select"></select></div>
+    <div class="filter-group" id="type-filter-wrap"   style="display:none"><select id="type-select"        class="filter-select"></select></div>
+    <div class="filter-group" id="series-filter-wrap" style="display:none"><select id="series-select"      class="filter-select"></select></div>
+    <div class="filter-group" id="rarity-filter-wrap" style="display:none"><select id="rarity-select"      class="filter-select"></select></div>
+
+    <div class="filter-group">
+      <select id="sort-select" class="filter-select">
+        <option value="stars">Sort: Stars</option>
+        <option value="level">Sort: Level</option>
+        <option value="name">Sort: Name</option>
+        <option value="id">Sort: ID</option>
+      </select>
+    </div>
+
+    <div class="size-toggle">
+      <button class="size-btn active" id="size-full" title="Full size">
+        <svg viewBox="0 0 16 16" fill="currentColor"><rect x="1" y="1" width="6" height="8" rx="1"/><rect x="9" y="1" width="6" height="8" rx="1"/><rect x="1" y="11" width="6" height="4" rx="1"/><rect x="9" y="11" width="6" height="4" rx="1"/></svg>
+      </button>
+      <button class="size-btn" id="size-compact" title="Compact size">
+        <svg viewBox="0 0 16 16" fill="currentColor"><rect x="1" y="1" width="3" height="4" rx="0.5"/><rect x="5" y="1" width="3" height="4" rx="0.5"/><rect x="9" y="1" width="3" height="4" rx="0.5"/><rect x="13" y="1" width="2" height="4" rx="0.5"/><rect x="1" y="6" width="3" height="4" rx="0.5"/><rect x="5" y="6" width="3" height="4" rx="0.5"/><rect x="9" y="6" width="3" height="4" rx="0.5"/><rect x="13" y="6" width="2" height="4" rx="0.5"/><rect x="1" y="11" width="3" height="4" rx="0.5"/><rect x="5" y="11" width="3" height="4" rx="0.5"/><rect x="9" y="11" width="3" height="4" rx="0.5"/><rect x="13" y="11" width="2" height="4" rx="0.5"/></svg>
+      </button>
+    </div>
+
+    <div class="search-wrap">
+      <input type="text" id="search" placeholder="Search by name or ID…">
+    </div>
+  </div>
+
+  <!-- ── EMPTY STATE (before any data) ── -->
+  <div id="empty-state" class="empty-state">
+    <div class="empty-icon">⚔️</div>
+    <h2>No roster data yet</h2>
+    <p>Open <a href="https://game.granbluefantasy.jp" target="_blank">Granblue Fantasy</a> in another tab<br>and browse your Characters, Weapons or Summons.<br>Your inventory will appear here automatically.</p>
+    <div class="empty-hint">Or import a previously exported JSON file.</div>
+  </div>
+
+  <!-- ── MAIN CONTENT ── -->
+  <div id="content" style="display:none">
+    <div class="section-header">
+      <span id="section-label">Characters</span>
+      <span class="count-label" id="count-label"></span>
+      <span class="page-info" id="page-info"></span>
+    </div>
+    <div class="grid" id="grid"></div>
+  </div>
+
+</div><!-- /#app -->
+
+<!-- ── DETAIL PANEL ── -->
+<div id="detail-overlay"></div>
+<div id="detail-panel">
+  <button class="detail-close" id="detail-close">✕</button>
+  <div class="detail-img-wrap">
+    <img id="detail-img" src="" alt="">
+    <div class="detail-img-gradient"></div>
+  </div>
+  <div class="detail-body" id="detail-body"></div>
+</div>
+
+<script src="viewer.js"></script>
+</body>
+</html>

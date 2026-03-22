@@ -3,9 +3,9 @@
 
 // ── DB URLs — swap these for your actual hosted URLs ──────────────────────
 const DB_URLS = {
-  characters: 'https://gbf.wiki/Special:CargoExport?tables=characters&fields=id,name,race,type,weapon,gender,rarity,element&format=json&limit=1000',
-  weapons: 'https://gbf.wiki/Special:CargoExport?tables=weapons&fields=id,name,series,type,element&format=json&limit=4000',
-  summons: 'https://gbf.wiki/Special:CargoExport?tables=summons&fields=id,name,series,element&format=json&limit=1000',
+  characters: 'https://gbf.wiki/Special:CargoExport?tables=characters&fields=id,name,race,type,weapon,gender,rarity,element&format=json&limit=10000',
+  weapons: 'https://gbf.wiki/Special:CargoExport?tables=weapons&fields=id,name,series,type,element&format=json&limit=10000',
+  summons: 'https://gbf.wiki/Special:CargoExport?tables=summons&fields=id,name,series,element&format=json&limit=10000',
 };
 
 // ── State ──────────────────────────────────────────────────────────────────

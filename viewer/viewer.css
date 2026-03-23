@@ -6,8 +6,8 @@
   --bg3:          #111d2e;
   --border:       #1e3050;
   --border-bright:#2a4878;
-  --text:         #c8d8f0;
-  --text-dim:     #5a7aaa;
+  --text:         #cfe6ff;
+  --text-dim:     #9fb0d4;
   --text-bright:  #e8f0ff;
   --accent:       #4a9eff;
   --gold:         #c8a84b;
@@ -166,6 +166,11 @@ h1 span { color: var(--gold); }
 .action-btn svg { width: 14px; height: 14px; flex-shrink: 0; }
 .action-btn:hover { border-color: var(--accent); color: var(--accent); background: rgba(74,158,255,.07); }
 .action-btn.danger:hover { border-color: var(--danger); color: var(--danger); background: rgba(233,69,96,.07); }
+
+.action-btn.sync-toggle         { color: var(--accent); border-color: var(--accent); }
+.action-btn.sync-toggle:hover   { background: rgba(74,158,255,.1); }
+.action-btn.sync-toggle.paused  { color: var(--text-dim); border-color: var(--border-bright); }
+.action-btn.sync-toggle.paused:hover { border-color: var(--danger); color: var(--danger); background: rgba(233,69,96,.07); }
 
 /* ── STATUS BAR ── */
 .status-bar {
@@ -330,7 +335,9 @@ h1 span { color: var(--gold); }
 }
 .section-header::after { content: ''; flex: 1; height: 1px; background: var(--border); }
 .count-label { font-size: 11px; color: var(--text-dim); letter-spacing: .1em; }
-.page-info   { font-size: 10px; color: #2a4060; letter-spacing: .1em; margin-left: auto; }
+.page-info            { font-size: 10px; color: var(--text-dim); letter-spacing: .1em; margin-left: auto; }
+.page-info.incomplete { color: #c8842a; }
+.page-info.complete   { color: #3a9a5c; }
 
 /* ── GRID — full (default) ── */
 .grid {
@@ -481,6 +488,8 @@ h1 span { color: var(--gold); }
 .detail-row:last-child { border-bottom: none; }
 .detail-row .label { color: var(--text-dim); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
 .detail-row .value { color: var(--text-bright); font-weight: 600; }
+.wiki-link { color: #7ab4ff; text-decoration: none; font-weight: 600; }
+.wiki-link:hover { text-decoration: underline; }
 
 .augment-list {
   background: rgba(100,255,180,.05); border: 1px solid rgba(100,255,180,.15);

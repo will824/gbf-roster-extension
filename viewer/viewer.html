@@ -48,6 +48,11 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
         Export
       </button>
+      <button class="action-btn sync-toggle" id="sync-toggle-btn" title="Pause or resume capture from the game">
+        <svg id="sync-icon-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+        <svg id="sync-icon-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none"><line x1="1" y1="1" x2="23" y2="23"/><path d="M21.17 16.17A9 9 0 0 0 9.83 4.83M6.2 6.2A9 9 0 0 0 3.51 9"/><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/></svg>
+        <span id="sync-toggle-label">Syncing</span>
+      </button>
       <button class="action-btn danger" id="clear-btn" title="Clear all data">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
         Clear
@@ -112,10 +117,16 @@
     </div>
 
     <div class="filter-group" id="evo-filters">
-      <button class="pill all active" data-evo="all">All ★</button>
-      <button class="pill all" data-evo="6">6★</button>
-      <button class="pill all" data-evo="5">5★</button>
-      <button class="pill all" data-evo="4">4★</button>
+      <select id="evo-select" class="filter-select">
+        <option value="all">All ★</option>
+        <option value="6">6★</option>
+        <option value="5">5★</option>
+        <option value="4">4★</option>
+        <option value="3">3★</option>
+        <option value="2">2★</option>
+        <option value="1">1★</option>
+        <option value="0">0★</option>
+      </select>
     </div>
 
     <div class="filter-group" id="extra-filters">
@@ -129,7 +140,7 @@
     <div class="filter-group" id="char-weapon-wrap"   style="display:none"><select id="char-weapon-select" class="filter-select"></select></div>
     <div class="filter-group" id="type-filter-wrap"   style="display:none"><select id="type-select"        class="filter-select"></select></div>
     <div class="filter-group" id="series-filter-wrap" style="display:none"><select id="series-select"      class="filter-select"></select></div>
-    <div class="filter-group" id="rarity-filter-wrap" style="display:none"><select id="rarity-select"      class="filter-select"></select></div>
+    <div class="filter-group" id="rarity-filter-wrap"><select id="rarity-select" class="filter-select"></select></div>
 
     <div class="filter-group">
       <select id="sort-select" class="filter-select">
@@ -168,6 +179,7 @@
       <span id="section-label">Characters</span>
       <span class="count-label" id="count-label"></span>
       <span class="page-info" id="page-info"></span>
+      <span class="page-info" id="last-full-sync"></span>
     </div>
     <div class="grid" id="grid"></div>
   </div>

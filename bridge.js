@@ -20,3 +20,15 @@ window.addEventListener('message', event => {
 });
 
 console.log('[GBF Roster] Bridge active ✅');
+
+// ── Sync-enabled relay ───────────────────────────────────────────────────────
+// Post the persisted sync state to the MAIN world so content.js can read it on load.
+chrome.storage.local.get('sync_enabled', res => {
+  window.postMessage({ __gbfRosterSync: true, syncEnabled: res.sync_enabled !== false }, '*');
+});
+
+// Relay any future toggle changes from the viewer to the page.
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local' || !('sync_enabled' in changes)) return;
+  window.postMessage({ __gbfRosterSync: true, syncEnabled: changes.sync_enabled.newValue !== false }, '*');
+});

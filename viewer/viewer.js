@@ -3,14 +3,15 @@
 
 // ── DB URLs — swap these for your actual hosted URLs ──────────────────────
 const DB_URLS = {
-  characters: 'https://gbf.wiki/Special:CargoExport?tables=characters&fields=id,name,race,type,weapon,gender,rarity,element&format=json&limit=10000',
-  weapons: 'https://gbf.wiki/Special:CargoExport?tables=weapons&fields=id,name,series,type,element&format=json&limit=10000',
-  summons: 'https://gbf.wiki/Special:CargoExport?tables=summons&fields=id,name,series,element&format=json&limit=10000',
+  characters: 'https://gbf.wiki/Special:CargoExport?tables=characters&fields=id,name,race,type,weapon,gender,rarity,element,_pageName&format=json&limit=10000',
+  weapons: 'https://gbf.wiki/Special:CargoExport?tables=weapons&fields=id,name,series,type,element,rarity,_pageName&format=json&limit=10000',
+  summons: 'https://gbf.wiki/Special:CargoExport?tables=summons&fields=id,name,series,element,rarity,link&format=json&limit=10000',
 };
 
 // ── State ──────────────────────────────────────────────────────────────────
 const db     = { characters: {}, weapons: {}, summons: {} };
-let roster   = { characters: [], weapons: [], summons: [] };
+let roster      = { characters: [], weapons: [], summons: [] };
+let paginations = { characters: {}, weapons: {}, summons: {} };
 let activeTab    = 'characters';
 let activeEl     = 'all';
 let activeEvo    = 'all';
@@ -23,6 +24,15 @@ let activeRarity = 'all';
 let activeSort   = 'stars';   // 'stars' | 'level' | 'name' | 'id'
 let searchQuery  = '';
 let liveTimeout  = null;
+
+// Format a last-seen timestamp for the detail panel
+function formatLastSeen(ts) {
+  if (!ts) return '—';
+  try {
+    const d = new Date(Number(ts));
+    return isNaN(d.getTime()) ? '—' : d.toLocaleString();
+  } catch (_) { return '—'; }
+}
 
 // ── Asset CDN ──────────────────────────────────────────────────────────────
 const CDN = 'https://prd-game-a-granbluefantasy.akamaized.net/assets/img/sp/assets';
@@ -48,6 +58,17 @@ function ingestDBData(key, data) {
   } else {
     Object.entries(data).forEach(([id, val]) => {
       db[key][String(Number(id))] = typeof val === 'string' ? { name: val } : val;
+    });
+  }
+  // Arcarum summons use a different ID in-game vs the wiki DB.
+  // Observed offset: game_id = wiki_id + 77000, consistent across all known SSR entries.
+  // Index each Arcarum row at its game ID too so all lookups (element, name, series) resolve.
+  if (key === 'summons') {
+    Object.values(db.summons).forEach(row => {
+      if (row.series === 'arcarum') {
+        const gameId = String(Number(row.id) + 77000);
+        if (!db.summons[gameId]) db.summons[gameId] = row;
+      }
     });
   }
 }
@@ -156,18 +177,38 @@ function getCharType(id)           { return dbGet('characters', id)?.type   || n
 function getCharRace(id)           { return dbGet('characters', id)?.race   || []; }
 function getCharWeapon(id)         { return dbGet('characters', id)?.weapon || []; }
 function getWeaponType(id)         { return dbGet('weapons', id)?.type      || null; }
-function getRarity(type, id)       { return dbGet(type, id)?.rarity        || null; }
+const RARITY_NUM_TO_LABEL = { '4': 'SSR', '3': 'SR', '2': 'R', '1': 'N' };
+function getRarity(type, id, item)  {
+  return RARITY_NUM_TO_LABEL[item?.rarity] || dbGet(type, id)?.rarity || null;
+}
 function getElement(type, item)    { return item.element || dbGet(type, item.master_id)?.element?.toLowerCase() || ''; }
 
 // ── Load roster from chrome.storage.local ─────────────────────────────────
+let lastFullSyncs = { characters: 0, weapons: 0, summons: 0 };
+
 async function loadFromStorage() {
-  const res = await chrome.storage.local.get(['characters', 'weapons', 'summons', 'pagination', 'session_added']);
+  const res = await chrome.storage.local.get([
+    'characters', 'weapons', 'summons',
+    'pagination_characters', 'pagination_weapons', 'pagination_summons',
+    'last_full_sync_characters', 'last_full_sync_weapons', 'last_full_sync_summons',
+    'session_added',
+  ]);
+  lastFullSyncs = {
+    characters: res.last_full_sync_characters || 0,
+    weapons:    res.last_full_sync_weapons    || 0,
+    summons:    res.last_full_sync_summons    || 0,
+  };
   roster = {
     characters: res.characters || [],
     weapons:    res.weapons    || [],
     summons:    res.summons    || [],
   };
-  updateStats(res.session_added || 0, res.pagination);
+  paginations = {
+    characters: res.pagination_characters || {},
+    weapons:    res.pagination_weapons    || {},
+    summons:    res.pagination_summons    || {},
+  };
+  updateStats(res.session_added || 0);
   const hasData = roster.characters.length || roster.weapons.length || roster.summons.length;
   document.getElementById('empty-state').style.display = hasData ? 'none' : '';
   document.getElementById('content').style.display     = hasData ? ''     : 'none';
@@ -175,9 +216,31 @@ async function loadFromStorage() {
   render();
 }
 
+// ── Sync toggle ───────────────────────────────────────────────────────────
+function applySyncToggleUI(enabled) {
+  const btn   = document.getElementById('sync-toggle-btn');
+  const label = document.getElementById('sync-toggle-label');
+  document.getElementById('sync-icon-on').style.display  = enabled ? '' : 'none';
+  document.getElementById('sync-icon-off').style.display = enabled ? 'none' : '';
+  label.textContent = enabled ? 'Syncing' : 'Paused';
+  btn.classList.toggle('paused', !enabled);
+}
+
+document.getElementById('sync-toggle-btn').addEventListener('click', async () => {
+  const res = await chrome.storage.local.get('sync_enabled');
+  const current = res.sync_enabled !== false;
+  await chrome.storage.local.set({ sync_enabled: !current });
+  applySyncToggleUI(!current);
+  showStatus(!current ? '▶ Sync resumed — capturing game traffic' : '⏸ Sync paused — game traffic ignored', 'success');
+});
+
 // ── Live updates — listen to storage changes from content script ───────────
 chrome.storage.onChanged.addListener(async (changes, area) => {
   if (area !== 'local') return;
+
+  if ('sync_enabled' in changes) {
+    applySyncToggleUI(changes.sync_enabled.newValue !== false);
+  }
 
   const rosterKeys = ['characters', 'weapons', 'summons'].filter(k => changes[k]);
   rosterKeys.forEach(k => { roster[k] = changes[k].newValue || []; });
@@ -197,16 +260,69 @@ chrome.storage.onChanged.addListener(async (changes, area) => {
   clearTimeout(liveTimeout);
   liveTimeout = setTimeout(() => badge.classList.remove('active'), 3000);
 
-  // Update session counter and pagination
+  // Update per-category paginations
+  ['pagination_characters', 'pagination_weapons', 'pagination_summons'].forEach(k => {
+    if (changes[k]) paginations[k.replace('pagination_', '')] = changes[k].newValue || {};
+  });
+
+  // Update last full sync timestamps
+  ['last_full_sync_characters', 'last_full_sync_weapons', 'last_full_sync_summons'].forEach(k => {
+    if (changes[k]) lastFullSyncs[k.replace('last_full_sync_', '')] = changes[k].newValue || 0;
+  });
+
+  // Update session counter
   const sessionAdded = changes.session_added?.newValue || 0;
-  const pagination   = changes.pagination?.newValue    || null;
-  updateStats(sessionAdded, pagination);
+  updateStats(sessionAdded);
 
   rebuildDynamicFilters();
   render();
 });
 
-function updateStats(sessionAdded, pagination) {
+function updatePageInfo() {
+  const el  = document.getElementById('page-info');
+  const lfs = document.getElementById('last-full-sync');
+
+  // Update last full sync label for the active tab
+  const lfsTs = lastFullSyncs[activeTab];
+  if (lfsTs) {
+    lfs.textContent = `Last full sync: ${formatLastSeen(lfsTs)}`;
+    lfs.style.display = '';
+  } else {
+    lfs.textContent = '';
+    lfs.style.display = 'none';
+  }
+
+  // Page progress is only meaningful when viewing the full unfiltered list.
+  // When an element filter is active the pagination data doesn't correspond
+  // to what the user is looking at, so hide it to avoid confusion.
+  if (activeEl !== 'all') {
+    el.textContent = '';
+    el.className = 'page-info';
+    return;
+  }
+  const p = paginations[activeTab];
+  if (p?.last > 0) {
+    if (p.filtered) {
+      // Last captured page came from a filtered in-game browse — full-scan status unknown.
+      el.textContent = '⚠ Last scan was filtered — browse all items for full status';
+      el.className = 'page-info incomplete';
+    } else {
+      const done = p.current >= p.last;
+      if (done) {
+        el.textContent = '✓ All captured — scroll again for new items';
+        el.className = 'page-info complete';
+      } else {
+        el.textContent = `⚠ Page ${p.current} / ${p.last} — scroll to load remaining`;
+        el.className = 'page-info incomplete';
+      }
+    }
+  } else {
+    el.textContent = '';
+    el.className = 'page-info';
+  }
+}
+
+function updateStats(sessionAdded) {
   document.getElementById('stat-chars').textContent   = roster.characters.length;
   document.getElementById('stat-weapons').textContent = roster.weapons.length;
   document.getElementById('stat-summons').textContent = roster.summons.length;
@@ -217,10 +333,7 @@ function updateStats(sessionAdded, pagination) {
     document.getElementById('stat-session').textContent = `+${sessionAdded}`;
   }
 
-  if (pagination?.current) {
-    document.getElementById('page-info').textContent =
-      `Page ${pagination.current}/${pagination.last || '?'} · ${pagination.type || ''}`;
-  }
+  updatePageInfo();
 }
 
 // ── Tabs ────────────────────────────────────────────────────────────────────
@@ -233,12 +346,13 @@ document.querySelectorAll('.tab').forEach(btn => {
     activeSort = 'stars';
     activeExtra.clear();
     document.querySelectorAll('[data-el]').forEach(p  => p.classList.toggle('active', p.dataset.el  === 'all'));
-    document.querySelectorAll('[data-evo]').forEach(p => p.classList.toggle('active', p.dataset.evo === 'all'));
     document.querySelectorAll('[data-extra]').forEach(p => p.classList.remove('active'));
+    document.getElementById('evo-select').value = 'all';
     document.getElementById('ring-filter').style.display = activeTab === 'characters' ? '' : 'none';
     document.getElementById('sort-select').value = 'stars';
     rebuildDynamicFilters();
     render();
+    updatePageInfo();
   });
 });
 
@@ -251,12 +365,9 @@ document.getElementById('element-filters').addEventListener('click', e => {
   render();
 });
 
-// ── Evo pills ──────────────────────────────────────────────────────────────
-document.getElementById('evo-filters').addEventListener('click', e => {
-  const pill = e.target.closest('[data-evo]');
-  if (!pill) return;
-  activeEvo = pill.dataset.evo;
-  document.querySelectorAll('[data-evo]').forEach(p => p.classList.toggle('active', p.dataset.evo === activeEvo));
+// ── Evo dropdown ───────────────────────────────────────────────────────────
+document.getElementById('evo-select').addEventListener('change', e => {
+  activeEvo = e.target.value;
   render();
 });
 
@@ -348,19 +459,12 @@ function rebuildDynamicFilters() {
     activeSeries = 'all';
   }
 
-  // Rarity — all tabs, from DB
+  // Rarity — all tabs; read from DB label with fallback to item's own numeric rarity field
   const rarityOrder = ['SSR', 'SR', 'R'];
   const rarityOpts  = rarityOrder.filter(r =>
-    items.some(i => getRarity(activeTab, i.master_id) === r)
+    items.some(i => getRarity(activeTab, i.master_id, i) === r)
   );
-  const rarityWrap = document.getElementById('rarity-filter-wrap');
-  if (rarityOpts.length) {
-    rarityWrap.style.display = '';
-    buildSelect('rarity-select', rarityOpts, activeRarity, 'All Rarities');
-  } else {
-    rarityWrap.style.display = 'none';
-    activeRarity = 'all';
-  }
+  buildSelect('rarity-select', rarityOpts, activeRarity, 'All Rarities');
 }
 
 // ── Render ─────────────────────────────────────────────────────────────────
@@ -373,7 +477,9 @@ function render() {
     + (activeSize === 'compact' ? ' compact' : '');
 
   let items = roster[activeTab] || [];
-  if (activeEl !== 'all')    items = items.filter(i => getElement(activeTab, i) === activeEl);
+  // Items with unknown element (no DB match) pass through all element filters
+  // so they're never silently hidden. Only items with a KNOWN different element are excluded.
+  if (activeEl !== 'all')    items = items.filter(i => { const el = getElement(activeTab, i); return !el || el === activeEl; });
   if (activeEvo !== 'all')   items = items.filter(i => String(i.evolution) === activeEvo);
   if (activeExtra.has('used')) items = items.filter(i => i.is_used);
   if (activeExtra.has('ring')) items = items.filter(i => i.has_npcaugment);
@@ -398,11 +504,10 @@ function render() {
   }
 
   if (activeRarity !== 'all') {
-    items = items.filter(i => getRarity(activeTab, i.master_id) === activeRarity);
+    items = items.filter(i => getRarity(activeTab, i.master_id, i) === activeRarity);
   }
 
   // Sort
-  const RARITY_RANK = { SSR: 3, SR: 2, R: 1 };
   items = [...items].sort((a, b) => {
     switch (activeSort) {
       case 'name': {
@@ -420,6 +525,8 @@ function render() {
     }
   });
   countLabel.textContent = `${items.length} shown`;
+
+  updatePageInfo();
 
   if (!items.length) {
     grid.innerHTML = '<div style="padding:40px;text-align:center;color:var(--text-dim);font-size:13px">No items match the current filters.</div>';
@@ -559,10 +666,18 @@ function showDetail(item, type, imgSrc) {
     ];
   }
 
+  rows.push(['Last Synced', formatLastSeen(item.last_seen)]);
+
+  const wikiSlug = type === 'summons'
+    ? (dbGet('summons', item.master_id)?.link || null)
+    : (dbGet(type, item.master_id)?._pageName || (name ? name.replace(/ /g, '_') : null));
+  const wikiUrl  = wikiSlug ? `https://gbf.wiki/${encodeURIComponent(wikiSlug)}` : null;
+
   document.getElementById('detail-body').innerHTML = `
     <div class="detail-id">${type.slice(0,-1).toUpperCase()}</div>
     ${name ? `<div class="detail-name">${name}</div>` : ''}
     <div class="detail-element ${item.element}">${item.element || '—'}</div>
+    ${wikiUrl ? `<div class="detail-row"><span class="label">Wiki</span><span class="value"><a href="${wikiUrl}" target="_blank" rel="noopener noreferrer" class="wiki-link">Wiki Page ↗</a></span></div>` : ''}
     ${rows.map(([l,v]) => `<div class="detail-row"><span class="label">${l}</span><span class="value">${v}</span></div>`).join('')}
     ${type === 'weapons' && item.skill1 ? `
       <div class="detail-row"><span class="label">Skill 1</span><span class="value" style="font-size:10px">${item.skill1}</span></div>
@@ -696,7 +811,7 @@ document.getElementById('export-db-btn').addEventListener('click', async () => {
 // Clear roster only
 document.getElementById('clear-btn').addEventListener('click', async () => {
   if (!confirm('Clear all captured roster data? This cannot be undone.')) return;
-  await chrome.storage.local.set({ characters: [], weapons: [], summons: [], session_added: 0, pagination: {} });
+  await chrome.runtime.sendMessage({ type: 'GBF_CLEAR' });
   showStatus('🗑 Roster cleared', 'success');
 });
 
@@ -727,4 +842,6 @@ function groupName(g) {
 (async () => {
   await loadDB();
   await loadFromStorage();
+  const syncRes = await chrome.storage.local.get('sync_enabled');
+  applySyncToggleUI(syncRes.sync_enabled !== false);
 })();

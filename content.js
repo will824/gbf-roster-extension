@@ -5,6 +5,14 @@
 (function () {
   'use strict';
 
+  // ── Sync toggle ──────────────────────────────────────────────────────────────
+  // Default ON; bridge.js will post the real persisted value shortly after load.
+  let syncEnabled = true;
+  window.addEventListener('message', event => {
+    if (event.source !== window || !event.data?.__gbfRosterSync) return;
+    syncEnabled = event.data.syncEnabled !== false;
+  });
+
   // ── Element maps ────────────────────────────────────────────────────────────
   const ELEMENT_FROM_FILTER = {
     '100000': 'fire',  '010000': 'water', '001000': 'earth',
@@ -64,29 +72,48 @@
       type,
     };
 
-    if      (type === 'npc'    || url.includes('npc'))    sendItems('characters', parseCharacters(data.list, el), pagination);
-    else if (type === 'weapon' || url.includes('weapon')) sendItems('weapons',    parseWeapons(data.list, el),    pagination);
-    else if (type === 'summon' || url.includes('summon')) sendItems('summons',    parseSummons(data.list, el),    pagination);
+    const filtered = isFilterActive(data.options);
+
+    if      (type === 'npc'    || url.includes('npc'))    sendItems('characters', parseCharacters(data.list, el), pagination, filtered);
+    else if (type === 'weapon' || url.includes('weapon')) sendItems('weapons',    parseWeapons(data.list, el),    pagination, filtered);
+    else if (type === 'summon' || url.includes('summon')) sendItems('summons',    parseSummons(data.list, el),    pagination, filtered);
     else {
       const img = String(data.list[0].param?.image_id || data.list[0].master?.id || '');
-      if      (img.startsWith('304')) sendItems('characters', parseCharacters(data.list, el), pagination);
-      else if (img.startsWith('104')) sendItems('weapons',    parseWeapons(data.list, el),    pagination);
-      else if (img.startsWith('204')) sendItems('summons',    parseSummons(data.list, el),    pagination);
+      if      (img.startsWith('304')) sendItems('characters', parseCharacters(data.list, el), pagination, filtered);
+      else if (img.startsWith('104')) sendItems('weapons',    parseWeapons(data.list, el),    pagination, filtered);
+      else if (img.startsWith('204')) sendItems('summons',    parseSummons(data.list, el),    pagination, filtered);
     }
   }
 
-  function sendItems(category, items, pagination) {
+  function sendItems(category, items, pagination, filtered) {
     if (!items.length) return;
+    if (!syncEnabled) return;  // paused by user
     // Post to window so the isolated-world bridge.js can relay to background.js.
     // chrome.runtime.sendMessage is not reliably available in MAIN world content scripts.
-    window.postMessage({ __gbfRoster: true, type: 'GBF_ITEMS', category, items, pagination }, '*');
+    window.postMessage({ __gbfRoster: true, type: 'GBF_ITEMS', category, items, pagination, filtered: !!filtered }, '*');
   }
 
   // ── Helpers ─────────────────────────────────────────────────────────────────
+  // filter["6"] is the reliable 6-element bitmask; filter["5"] is a default constant.
   function elementFromOptions(options) {
     if (!options?.filter) return '';
+    return ELEMENT_FROM_FILTER[options.filter['6']] || '';
+  }
+
+  // Returns true if a meaningful in-game filter is active.
+  //
+  // options.filter: object of bitmask strings keyed by index.
+  //   All values are "000..." when no filter is active.
+  //   Any non-zero digit in any key means a filter is set.
+  // options.rarity: '1'=N, '2'=R, '3'=SR, '4'=SSR; '' / absent = no rarity filter.
+  function isFilterActive(options) {
+    if (!options) return false;
+    // Rarity filter
+    if (options.rarity && options.rarity !== '0' && options.rarity !== '') return true;
+    // Any filter key with a non-zero digit
     const f = options.filter;
-    return ELEMENT_FROM_FILTER[f['6']] || ELEMENT_FROM_FILTER[f['5']] || '';
+    if (f && Object.values(f).some(v => /[^0]/.test(String(v)))) return true;
+    return false;
   }
 
   // ── Character Parser ─────────────────────────────────────────────────────────

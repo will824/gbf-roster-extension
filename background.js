@@ -49,8 +49,13 @@ async function fetchDB(url) {
   }
 }
 
-async function handleItems({ category, items, pagination }) {
-  const result = await chrome.storage.local.get(['characters', 'weapons', 'summons', 'pagination', 'session_added']);
+async function handleItems({ category, items, pagination, filtered }) {
+  const paginationKey = `pagination_${category}`;
+  const scanStartKey  = `scan_start_${category}`;
+  const result = await chrome.storage.local.get([
+    'characters', 'weapons', 'summons',
+    paginationKey, scanStartKey, 'session_added',
+  ]);
 
   const store = {
     characters: result.characters || [],
@@ -58,11 +63,18 @@ async function handleItems({ category, items, pagination }) {
     summons:    result.summons    || [],
   };
 
+  // Only manage scan tracking for unfiltered (full-inventory) passes.
+  // A filtered browse (by element, rarity, etc.) only covers a subset of items,
+  // so using it as a pruning reference would incorrectly delete unseen items.
+  const isFirstPage = pagination.current <= 1;
+  const scanStart   = (!filtered && isFirstPage) ? Date.now() : (result[scanStartKey] || Date.now());
+  const now         = Date.now();
+
   let added = 0;
   items.forEach(item => {
     const idx = store[category].findIndex(x => x.instance_id === item.instance_id);
     if (idx === -1) {
-      store[category].push(item);
+      store[category].push({ ...item, last_seen: now });
       added++;
     } else {
       // Upsert: patch stored item with any new fields, prioritising non-empty element
@@ -70,28 +82,49 @@ async function handleItems({ category, items, pagination }) {
       store[category][idx] = {
         ...stored,
         ...item,
-        element: item.element || stored.element,
+        element:   item.element || stored.element,
+        last_seen: now,
       };
     }
   });
 
+  // Ghost pruning: only on the final page of a full (unfiltered) scan pass.
+  const isLastPage = pagination.last > 0 && pagination.current >= pagination.last;
+  const fullSyncKey = `last_full_sync_${category}`;
+  if (isLastPage && !filtered) {
+    const before = store[category].length;
+    store[category] = store[category].filter(item => (item.last_seen || 0) >= scanStart);
+    const pruned = before - store[category].length;
+    if (pruned > 0) console.log(`[GBF Roster] Pruned ${pruned} ghost ${category}`);
+  }
+
   const update = {
-    [category]: store[category],
-    pagination,
-    last_updated: Date.now(),
-    session_added: (result.session_added || 0) + added,
+    [category]:      store[category],
+    [paginationKey]: { ...pagination, filtered: !!filtered },
+    [scanStartKey]:  scanStart,
+    last_updated:    Date.now(),
+    session_added:   (result.session_added || 0) + added,
   };
+  if (isLastPage && !filtered) update[fullSyncKey] = Date.now();
 
   await chrome.storage.local.set(update);
 }
 
 async function clearStore() {
   await chrome.storage.local.set({
-    characters:    [],
-    weapons:       [],
-    summons:       [],
-    pagination:    {},
-    last_updated:  Date.now(),
-    session_added: 0,
+    characters:             [],
+    weapons:                [],
+    summons:                [],
+    pagination_characters:  {},
+    pagination_weapons:     {},
+    pagination_summons:     {},
+    scan_start_characters:       0,
+    scan_start_weapons:          0,
+    scan_start_summons:          0,
+    last_full_sync_characters:   0,
+    last_full_sync_weapons:      0,
+    last_full_sync_summons:      0,
+    last_updated:                Date.now(),
+    session_added:               0,
   });
 }

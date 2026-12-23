@@ -1,5 +1,7 @@
 # GBF Roster
 
+https://chromewebstore.google.com/detail/gbf-roster/ipabklkeidnhlijekjnokacjnomjjdpn
+
 A Chrome Extension (Manifest V3) that passively captures your Granblue Fantasy inventory — characters, weapons, and summons — as you browse the game, and displays everything in a rich viewer with filters, sorting, search, and detailed stat panels.
 
 ---

@@ -104,6 +104,38 @@
       <button class="tab active" data-tab="characters">Characters</button>
       <button class="tab" data-tab="weapons">Weapons</button>
       <button class="tab" data-tab="summons">Summons</button>
+      <button class="tab" data-tab="team">Team</button>
+    </div>
+
+    <!-- Team tab options (Fire only for now) -->
+    <div class="filter-group" id="team-options" style="display:none">
+      <select id="team-mode" class="filter-select" title="What the team should be built around">
+        <option value="skill">Skill damage (Exo Sagittarius)</option>
+        <option value="normal">Normal attacks</option>
+      </select>
+      <select id="team-main" class="filter-select" title="Weapon type your class needs in the main hand">
+        <option value="">Main hand: any</option>
+        <option value="sabre">Main hand: sword</option>
+        <option value="dagger">Main hand: dagger</option>
+        <option value="spear">Main hand: spear</option>
+        <option value="axe">Main hand: axe</option>
+        <option value="staff">Main hand: staff</option>
+        <option value="gun">Main hand: gun</option>
+        <option value="melee">Main hand: fist</option>
+        <option value="bow">Main hand: bow</option>
+        <option value="harp">Main hand: harp</option>
+        <option value="katana">Main hand: katana</option>
+      </select>
+      <select id="team-strategy" class="filter-select" title="Which summon boosts the grid">
+        <option value="auto">Summon: best for me</option>
+        <option value="omega">Summon: Colossus Omega</option>
+        <option value="primal">Summon: Agni</option>
+      </select>
+      <select id="team-hp" class="filter-select" title="HP the team usually stays at">
+        <option value="100">At 100% HP</option>
+        <option value="75" selected>At 75% HP</option>
+        <option value="50">At 50% HP</option>
+      </select>
     </div>
 
     <div class="filter-group" id="element-filters">
@@ -182,6 +214,7 @@
       <span class="page-info" id="last-full-sync"></span>
     </div>
     <div class="grid" id="grid"></div>
+    <div id="team-view" style="display:none"></div>
   </div>
 
 </div><!-- /#app -->
@@ -197,6 +230,7 @@
   <div class="detail-body" id="detail-body"></div>
 </div>
 
+<script src="suggester.js"></script>
 <script src="viewer.js"></script>
 </body>
 </html>

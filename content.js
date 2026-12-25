@@ -154,6 +154,19 @@
     return out;
   }
 
+  // Keeps the skill fields the game sends for this copy of a weapon, apart from
+  // the ones already saved. Dark Opus, Ultima and Draconic keys should be in here
+  // if the inventory list includes them.
+  function skillFields(param) {
+    const out = {};
+    Object.entries(param || {}).forEach(([k, v]) => {
+      if (!/skill/i.test(k) || k === 'skill_level' || k === 'augment_skill_info') return;
+      if (v === null || v === '' || typeof v === 'object') return;
+      out[k] = v;
+    });
+    return out;
+  }
+
   // ── Weapon Parser ────────────────────────────────────────────────────────────
   function parseWeapons(list, el) {
     const out = [];
@@ -172,6 +185,8 @@
         instance_id:   iid,
         master_id:     mid,
         image_id:      imgId,
+        image_variant: rawImg.split('_').slice(1).join('_'),
+        skill_fields:  skillFields(w.param),
         level:         Number(w.param?.level     || 0),
         evolution:     Number(w.param?.evolution  || 0),
         phase:         Number(w.param?.phase      || 0),

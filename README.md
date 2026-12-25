@@ -43,6 +43,17 @@ A Chrome Extension (Manifest V3) that passively captures your Granblue Fantasy i
 - **Weapons**: element, uncap, level, phase, skill level, series, type, arousal (level / max / form), bonus ATK/HP, skill names, augment list, in-use status, instance ID, last synced
 - **Summons**: element, uncap, level, phase, quality, series, main/sub status, premium flag, in-use status, instance ID, last synced
 
+### Team Tab (Fire)
+- Suggests a **weapon grid** and a **character team** from the items you already captured, for Exo Sagittarius or for normal attacks
+- **Fixed rules, no AI** — the same roster always gives the same answer
+- Matches on **master ID**, so each version of a character (for example Percival and Grand Percival) has its own tags and score
+- Options for main-hand weapon type, main summon, and the HP your team usually stays at
+- Shows why each pick was made, and lists the Fire SSRs you own that have no tags yet
+- Read-only: it never clicks or plays anything in the game
+- Skill keys on Dark Opus and Ultima weapons are assumed, not read, and a few values are estimates (marked with `~`)
+
+To add or correct a character or weapon, edit `data/fire-tags.json`. To change how much each tag counts, edit `WEIGHTS` and `ASSUME` in `viewer/suggester.js`.
+
 ### Database Enrichment
 - Pulls names, element, series, type, race, weapon proficiency, rarity, and wiki page name from the [gbf.wiki](https://gbf.wiki) Cargo API
 - Per-table sync buttons with entry count and "last synced X ago" timestamps
@@ -111,12 +122,15 @@ Use **Export DB** to bundle all three tables and **Import** to restore them late
 
 ```
 gbf-roster-extension/
-├── manifest.json      — MV3 manifest (version 1.0.3)
+├── manifest.json      — MV3 manifest (version 1.2.0)
 ├── background.js      — Service worker: viewer tab, storage merge/clear, DB fetch relay
 ├── content.js         — MAIN world: XHR + fetch intercept, item parsers, filter detection
 ├── bridge.js          — ISOLATED world: relays postMessage → chrome.runtime.sendMessage
+├── data/
+│   └── fire-tags.json — Fire weapon skills and character tags, keyed by master ID
 ├── viewer/
 │   ├── viewer.html    — Viewer tab UI
+│   ├── suggester.js   — Scoring rules for the Team tab
 │   ├── viewer.js      — Filters, rendering, DB loading, import/export, detail panel
 │   └── viewer.css     — Dark GBF-themed styles
 └── icons/
@@ -145,6 +159,12 @@ All data is stored **locally** in your browser's extension storage (`chrome.stor
 ## License
 
 [MIT](LICENSE) — © 2026 will824
+
+---
+
+## Credits
+
+Master IDs and item names in `data/fire-tags.json` come from [GBFAL](https://github.com/MizaGBF/GBFAL) (MIT License, © MizaGBF). Weapon skills and character notes were summarized from [kamigame.jp](https://kamigame.jp/) guides; each character entry links its source page.
 
 ---
 

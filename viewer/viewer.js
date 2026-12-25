@@ -350,6 +350,8 @@ document.querySelectorAll('.tab').forEach(btn => {
     document.getElementById('evo-select').value = 'all';
     document.getElementById('ring-filter').style.display = activeTab === 'characters' ? '' : 'none';
     document.getElementById('sort-select').value = 'stars';
+    document.getElementById('controls').classList.toggle('team-active', activeTab === 'team');
+    document.getElementById('team-options').style.display = activeTab === 'team' ? '' : 'none';
     rebuildDynamicFilters();
     render();
     updatePageInfo();
@@ -469,6 +471,11 @@ function rebuildDynamicFilters() {
 
 // ── Render ─────────────────────────────────────────────────────────────────
 function render() {
+  const isTeam = activeTab === 'team';
+  document.getElementById('grid').style.display      = isTeam ? 'none' : '';
+  document.getElementById('team-view').style.display = isTeam ? '' : 'none';
+  if (isTeam) { renderTeam(); return; }
+
   const grid       = document.getElementById('grid');
   const countLabel = document.getElementById('count-label');
   document.getElementById('section-label').textContent = activeTab.charAt(0).toUpperCase() + activeTab.slice(1);
@@ -604,6 +611,130 @@ function makeCard(item, type) {
   card.appendChild(info);
   card.addEventListener('click', () => showDetail(item, type, imgSrc));
   return card;
+}
+
+// ── Team tab ───────────────────────────────────────────────────────────────
+// The rules live in suggester.js and the tags in data/fire-tags.json.
+// Both match on master_id, so every version of a character is its own entry.
+let fireTags        = null;
+let fireTagsLoading = false;
+
+async function loadFireTags() {
+  if (fireTags || fireTagsLoading) return;
+  fireTagsLoading = true;
+  try {
+    const res = await fetch(chrome.runtime.getURL('data/fire-tags.json'));
+    fireTags = await res.json();
+  } catch (e) {
+    console.warn('[Team] Failed to load Fire tags:', e.message);
+    showStatus('❌ Could not load the Fire tags file', 'error');
+  } finally {
+    fireTagsLoading = false;
+  }
+  if (activeTab === 'team' && fireTags) render();
+}
+
+['team-mode', 'team-main', 'team-strategy', 'team-hp'].forEach(id =>
+  document.getElementById(id).addEventListener('change', () => { if (activeTab === 'team') render(); }));
+
+// Small DOM helper: text always goes in as text, never as HTML
+function teamEl(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function teamSection(title, subtitle) {
+  const sec = teamEl('section', 'team-section');
+  sec.appendChild(teamEl('h2', 'team-title', title));
+  if (subtitle) sec.appendChild(teamEl('p', 'team-sub', subtitle));
+  return sec;
+}
+
+function teamChips(list) {
+  const wrap = teamEl('div', 'team-chips');
+  list.forEach(({ text, locked }) =>
+    wrap.appendChild(teamEl('span', `team-chip${locked ? ' locked' : ''}`, locked ? `${text} (locked)` : text)));
+  return wrap;
+}
+
+function teamCard(item, type, tag, { label, meta, chips, note }) {
+  const row = teamEl('div', 'team-card');
+  const card = makeCard(item, type);
+  row.appendChild(card);
+  const body = teamEl('div', 'team-card-body');
+  if (label) body.appendChild(teamEl('div', 'team-label', label));
+  body.appendChild(teamEl('div', 'team-name', tag.name));
+  if (meta) body.appendChild(teamEl('div', 'team-meta', meta));
+  body.appendChild(teamChips(chips));
+  if (note) body.appendChild(teamEl('div', 'team-note', note));
+  row.appendChild(body);
+  return row;
+}
+
+function renderTeam() {
+  const view = document.getElementById('team-view');
+  document.getElementById('section-label').textContent = 'Fire team';
+  document.getElementById('count-label').textContent = '';
+  updatePageInfo();
+  view.textContent = '';
+  if (!fireTags) { view.appendChild(teamEl('p', 'team-sub', 'Loading Fire tags…')); loadFireTags(); return; }
+
+  const val = id => document.getElementById(id).value;
+  const options = { mode: val('team-mode'), mainType: val('team-main'), strategy: val('team-strategy'), hp: Number(val('team-hp')) };
+  const g = GBFSuggester.suggestGrid(roster, fireTags, options);
+  const t = GBFSuggester.suggestTeam(roster, fireTags, options);
+
+  // Weapon grid
+  const gridSec = teamSection('Weapon grid', g.weapons.length
+    ? `Main summon: ${g.summon}, with a helper's ${g.summon}. The percentage is how much each weapon adds to the grid's score.`
+    : '');
+  const gridList = teamEl('div', 'team-list');
+  g.weapons.forEach(w => gridList.appendChild(teamCard(w.item, 'weapons', w.tag, {
+    label: w === g.main ? 'Main hand' : '',
+    meta:  `Skill Lv ${w.item.skill_level} · +${w.share.toFixed(1)}%`,
+    chips: w.reasons,
+  })));
+  gridSec.appendChild(gridList);
+  g.warnings.forEach(msg => gridSec.appendChild(teamEl('p', 'team-warning', msg)));
+  view.appendChild(gridSec);
+
+  // Characters
+  const label = GBFSuggester.TAG_LABEL;
+  const charCard = (c, slot) => teamCard(c.item, 'characters', c.tag, {
+    label: slot,
+    meta:  `Full auto grade ${c.tag.grades.full_auto} · score ${c.score.toFixed(1)}`,
+    chips: c.tag.tags.map(k => ({ text: label[k] || k })),
+    note:  c.tag.note,
+  });
+  const teamSec = teamSection('Characters', t.front.length
+    ? 'Picked beside your main character. Two versions of the same character are never put in one team.'
+    : 'No tagged Fire characters in your roster yet.');
+  const charList = teamEl('div', 'team-list');
+  t.front.forEach(c => charList.appendChild(charCard(c, 'Front row')));
+  t.back.forEach(c => charList.appendChild(charCard(c, 'Back row')));
+  teamSec.appendChild(charList);
+  view.appendChild(teamSec);
+
+  if (t.others.length) {
+    const sec = teamSection('Next best');
+    const list = teamEl('div', 'team-list');
+    t.others.forEach(c => list.appendChild(charCard(c, '')));
+    sec.appendChild(list);
+    view.appendChild(sec);
+  }
+
+  // What the suggester could not judge, so nothing is hidden
+  const key     = i => String(Number(i.master_id));
+  const unknown = type => roster[type].filter(i =>
+    !fireTags[type][key(i)] && getElement(type, i) === 'fire' && getRarity(type, i.master_id, i) === 'SSR');
+  const names = [...new Set([
+    ...t.untagged.map(c => c.tag.name),
+    ...g.unscored.map(w => fireTags.weapons[key(w)].name),
+    ...['characters', 'weapons'].flatMap(type => unknown(type).map(i => getName(type, i.master_id) || i.master_id)),
+  ])];
+  if (names.length) view.appendChild(teamSection('Not scored yet', `You own these Fire SSRs, but they have no tags: ${names.join(', ')}.`));
 }
 
 // ── Detail panel ───────────────────────────────────────────────────────────

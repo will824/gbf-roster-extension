@@ -57,6 +57,7 @@
     skillCap:     600000,
     normalCap:    440000,
     weakness:     50,       // Fire against Wind
+    backRowBonus: 3,        // score added when picking the back row, for skills that work from there
     turns:        5,        // turn used for skills that grow each turn
     hpWeight:     0.15,     // small bonus for HP, so grids survive full auto
     helperAura:   { omega: 140, primal: 150 },
@@ -430,8 +431,9 @@
         }
     const front = best ? best.team : top.filter((c, i) => top.findIndex(x => x.tag.base === c.tag.base) === i).slice(0, 3);
     const back = [];
+    const backScore = c => c.score + (c.tag.tags.includes('back_row') ? ASSUME.backRowBonus : 0);
     pool.filter(c => !front.includes(c))
-      .sort((a, b) => (b.tag.tags.includes('back_row') - a.tag.tags.includes('back_row')) || b.score - a.score)
+      .sort((a, b) => backScore(b) - backScore(a))
       .forEach(c => { if (back.length < 2 && distinct([...front, ...back, c])) back.push(c); });
     const others = pool.filter(c => !front.includes(c) && !back.includes(c)).slice(0, 6);
     return { front, back, others, untagged };

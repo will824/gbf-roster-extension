@@ -215,7 +215,9 @@
   }
 
   function fillGrid(seed, pool, opts) {
-    const need = Math.min(10, pool.length);
+    // With nothing of the main-hand type, leave that slot free: only nine others fit.
+    const slots = opts.mainType && !pool.some(w => w.tag.type === opts.mainType) ? 9 : 10;
+    const need = Math.min(slots, pool.length);
     let grid = seed.slice();
     const mainOk = g => !opts.mainType || g.some(w => w.tag.type === opts.mainType);
     const evaluate = g => scoreGrid(g, opts).score;
@@ -329,7 +331,7 @@
     const warnings = [];
     const summon = SUMMONS[opts.kind];
     if (!own[opts.kind]) warnings.push(`${summon.name} isn't in your saved summons, so this counts only a helper's.`);
-    if (base.mainType && !mains.length) warnings.push('You have no tagged Fire weapon of that type for the main hand.');
+    if (base.mainType && !mains.length) warnings.push('You have no tagged Fire weapon of that type, so the main hand is left for you to fill.');
     if (picks.some(w => w.tag.effects.some(e => ['pendulum', 'gauph'].includes(e.effect))))
       warnings.push(base.mode === 'normal'
         ? 'Dark Opus and Ultima are scored with the normal attack cap key. Check that yours has it.'

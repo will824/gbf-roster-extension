@@ -49,6 +49,7 @@ A Chrome Extension (Manifest V3) that passively captures your Granblue Fantasy i
 - Matches on **master ID**, so each version of a character (for example Percival and Grand Percival) has its own tags and score
 - Options for main-hand weapon type, main summon, and the HP your team usually stays at
 - Shows why each pick was made, and lists the Fire SSRs you own that have no tags yet
+- The search runs in the background, so a large inventory takes a few seconds to answer without freezing the page
 - Read-only: it never clicks or plays anything in the game
 - Skill keys on Dark Opus and Ultima weapons are assumed, not read, and a few values are estimates (marked with `~`)
 
@@ -131,6 +132,7 @@ gbf-roster-extension/
 ├── viewer/
 │   ├── viewer.html    — Viewer tab UI
 │   ├── suggester.js   — Scoring rules for the Team tab
+│   ├── suggester-worker.js — Runs the rules in a background thread
 │   ├── viewer.js      — Filters, rendering, DB loading, import/export, detail panel
 │   └── viewer.css     — Dark GBF-themed styles
 └── icons/

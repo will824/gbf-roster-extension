@@ -673,6 +673,57 @@ function teamCard(item, type, tag, { label, meta, chips, note }) {
   return row;
 }
 
+// The search runs in a worker because it can take seconds. Its result is reused
+// until something that affects the answer changes, so live updates stay cheap.
+let teamWorker = null;
+let teamJob    = null;   // { key, optionsKey } being worked on
+let teamResult = null;   // { key, optionsKey, grid, team } or { key, optionsKey, error }
+
+// Only the fields suggester.js reads. A new one there has to be added here too.
+function teamKey(optionsKey) {
+  const pick = (list, fields) => list.map(i => fields.map(f => i[f]));
+  return JSON.stringify([
+    optionsKey,
+    pick(roster.weapons,    ['instance_id', 'master_id', 'level', 'evolution', 'skill_level']),
+    pick(roster.summons,    ['master_id', 'level', 'evolution']),
+    pick(roster.characters, ['instance_id', 'master_id', 'level', 'evolution', 'has_npcaugment', 'arousal_level']),
+  ]);
+}
+
+function stopTeamWorker() {
+  teamWorker?.terminate();
+  teamWorker = null;
+  teamJob = null;
+}
+
+function startTeamSearch(key, optionsKey, options) {
+  if (teamJob) {
+    // New options make the running search useless. A roster change alone lets it
+    // finish, or steady live updates would keep restarting it and show nothing.
+    if (teamJob.optionsKey === optionsKey) return;
+    stopTeamWorker();
+  }
+  if (!teamWorker) {
+    teamWorker = new Worker('suggester-worker.js');
+    teamWorker.onmessage = e => finishTeamSearch(e.data);
+    teamWorker.onerror = e => {
+      console.warn('[Team] Suggester failed:', e.message);
+      const job = teamJob;
+      stopTeamWorker();
+      teamJob = job;
+      finishTeamSearch({ error: e.message || 'unknown error' });
+    };
+  }
+  teamJob = { key, optionsKey };
+  teamWorker.postMessage({ roster, tags: fireTags, options });
+}
+
+function finishTeamSearch(result) {
+  teamResult = { ...teamJob, ...result };
+  teamJob = null;
+  if (activeTab === 'team') render();
+}
+
 function renderTeam() {
   const view = document.getElementById('team-view');
   document.getElementById('section-label').textContent = 'Fire team';
@@ -683,15 +734,31 @@ function renderTeam() {
 
   const val = id => document.getElementById(id).value;
   const options = { mode: val('team-mode'), mainType: val('team-main'), strategy: val('team-strategy'), hp: Number(val('team-hp')) };
-  const g = GBFSuggester.suggestGrid(roster, fireTags, options);
-  const t = GBFSuggester.suggestTeam(roster, fireTags, options);
+  const optionsKey = JSON.stringify(options);
+  const key = teamKey(optionsKey);
+  if (teamResult?.key !== key) startTeamSearch(key, optionsKey, options);
+  // While an update is computed, keep showing the last answer for the same options
+  if (teamResult?.optionsKey !== optionsKey) {
+    view.appendChild(teamEl('p', 'team-sub', 'Working out the best team…'));
+    return;
+  }
+  if (teamResult.error) {
+    view.appendChild(teamEl('p', 'team-warning', `The suggester failed: ${teamResult.error}`));
+    return;
+  }
+  if (teamResult.key !== key) view.appendChild(teamEl('p', 'team-sub', 'Updating…'));
+  const { grid: g, team: t } = teamResult;
+  // The worker returns copies; show the current item where it still exists
+  const live = Object.fromEntries(['weapons', 'characters'].map(type =>
+    [type, new Map(roster[type].map(i => [i.instance_id, i]))]));
+  const current = (item, type) => live[type].get(item.instance_id) || item;
 
   // Weapon grid
   const gridSec = teamSection('Weapon grid', g.weapons.length
     ? `Main summon: ${g.summon}, with a helper's ${g.summon}. The percentage is how much each weapon adds to the grid's score.`
     : '');
   const gridList = teamEl('div', 'team-list');
-  g.weapons.forEach(w => gridList.appendChild(teamCard(w.item, 'weapons', w.tag, {
+  g.weapons.forEach(w => gridList.appendChild(teamCard(current(w.item, 'weapons'), 'weapons', w.tag, {
     label: w === g.main ? 'Main hand' : '',
     meta:  `Skill Lv ${w.item.skill_level} · +${w.share.toFixed(1)}%`,
     chips: w.reasons,
@@ -702,7 +769,7 @@ function renderTeam() {
 
   // Characters
   const label = GBFSuggester.TAG_LABEL;
-  const charCard = (c, slot) => teamCard(c.item, 'characters', c.tag, {
+  const charCard = (c, slot) => teamCard(current(c.item, 'characters'), 'characters', c.tag, {
     label: slot,
     meta:  `Full auto grade ${c.tag.grades.full_auto} · score ${c.score.toFixed(1)}`,
     chips: c.tag.tags.map(k => ({ text: label[k] || k })),
@@ -726,12 +793,12 @@ function renderTeam() {
   }
 
   // What the suggester could not judge, so nothing is hidden
-  const key     = i => String(Number(i.master_id));
+  const idKey   = i => String(Number(i.master_id));
   const unknown = type => roster[type].filter(i =>
-    !fireTags[type][key(i)] && getElement(type, i) === 'fire' && getRarity(type, i.master_id, i) === 'SSR');
+    !fireTags[type][idKey(i)] && getElement(type, i) === 'fire' && getRarity(type, i.master_id, i) === 'SSR');
   const names = [...new Set([
     ...t.untagged.map(c => c.tag.name),
-    ...g.unscored.map(w => fireTags.weapons[key(w)].name),
+    ...g.unscored.map(w => fireTags.weapons[idKey(w)].name),
     ...['characters', 'weapons'].flatMap(type => unknown(type).map(i => getName(type, i.master_id) || i.master_id)),
   ])];
   if (names.length) view.appendChild(teamSection('Not scored yet', `You own these Fire SSRs, but they have no tags: ${names.join(', ')}.`));

@@ -51,7 +51,19 @@ const DB_CACHE_KEYS = {
   summons:    'db_cache_summons',
 };
 
-function ingestDBData(key, data) {
+// Wiki values can contain HTML entities or tags. A DOMParser document is inert,
+// so this reads the plain text without loading or running anything.
+function plainText(value) {
+  if (Array.isArray(value)) return value.map(plainText);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, plainText(v)]));
+  }
+  if (typeof value !== 'string' || !/[&<]/.test(value)) return value;
+  return new DOMParser().parseFromString(value, 'text/html').body.textContent;
+}
+
+function ingestDBData(key, raw) {
+  const data = plainText(raw);
   db[key] = {};
   if (Array.isArray(data)) {
     data.forEach(row => { if (row.id) db[key][String(Number(row.id))] = row; });
@@ -168,6 +180,15 @@ function formatAge(ts) {
 }
 
 function capitalize(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+
+// ── DOM helper ─────────────────────────────────────────────────────────────
+// Captured, imported and wiki values go in as text, never as HTML.
+function makeEl(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
 
 // ── DB lookup helpers ──────────────────────────────────────────────────────
 function dbGet(type, master_id)   { return db[type][String(Number(master_id))] || db[type][String(master_id)] || null; }
@@ -419,8 +440,8 @@ document.getElementById('search').addEventListener('input', e => {
 // ── Dynamic filter dropdowns ───────────────────────────────────────────────
 function buildSelect(id, opts, activeVal, placeholder) {
   const sel = document.getElementById(id);
-  sel.innerHTML = `<option value="all">${placeholder}</option>` +
-    opts.map(o => `<option value="${o}"${activeVal===o?' selected':''}>${o}</option>`).join('');
+  sel.replaceChildren(new Option(placeholder, 'all'),
+    ...opts.map(o => new Option(o, o, activeVal === o, activeVal === o)));
 }
 function collectUnique(items, fn) {
   const s = new Set();
@@ -583,29 +604,27 @@ function makeCard(item, type) {
   const charType = type === 'characters' ? getCharType(item.master_id) : null;
   const series  = getSeries(type, item.master_id);
 
-  info.innerHTML = `
-    ${name     ? `<div class="card-name">${name}</div>` : ''}
-    ${charType ? `<div class="card-series">${charType}</div>` : series ? `<div class="card-series">${series}</div>` : ''}
-    <div class="card-evo ${evoClass}">${evoStars}</div>
-    <div class="card-level">Lv ${item.level}${item.phase ? ' · P' + item.phase : ''}</div>
-  `;
+  if (name) info.appendChild(makeEl('div', 'card-name', name));
+  if (charType || series) info.appendChild(makeEl('div', 'card-series', charType || series));
+  info.appendChild(makeEl('div', `card-evo ${evoClass}`, evoStars));
+  info.appendChild(makeEl('div', 'card-level', `Lv ${item.level}${item.phase ? ' · P' + item.phase : ''}`));
 
-  const badges = document.createElement('div');
-  badges.className = 'card-badges';
+  const badges = makeEl('div', 'card-badges');
+  const badge  = (kind, text) => badges.appendChild(makeEl('span', `badge ${kind}`, text));
   if (type === 'characters') {
-    if (item.has_npcaugment)   badges.innerHTML += '<span class="badge ring">Ring</span>';
-    if (item.arousal_level > 1) badges.innerHTML += `<span class="badge arousal">T${item.arousal_level}</span>`;
-    if (item.is_mypage)         badges.innerHTML += '<span class="badge mypage">Party</span>';
+    if (item.has_npcaugment)    badge('ring', 'Ring');
+    if (item.arousal_level > 1) badge('arousal', `T${item.arousal_level}`);
+    if (item.is_mypage)         badge('mypage', 'Party');
   }
   if (type === 'weapons') {
-    if (item.phase > 0)           badges.innerHTML += `<span class="badge phase">P${item.phase}</span>`;
-    if (item.arousal_level > 0)   badges.innerHTML += `<span class="badge arousal">A${item.arousal_level}</span>`;
-    if (item.bonus_attack > 0)    badges.innerHTML += `<span class="badge augment">+${item.bonus_attack}ATK</span>`;
-    if (item.augment?.length > 0) badges.innerHTML += `<span class="badge augment">AUG</span>`;
+    if (item.phase > 0)           badge('phase', `P${item.phase}`);
+    if (item.arousal_level > 0)   badge('arousal', `A${item.arousal_level}`);
+    if (item.bonus_attack > 0)    badge('augment', `+${item.bonus_attack}ATK`);
+    if (item.augment?.length > 0) badge('augment', 'AUG');
   }
   if (type === 'summons') {
-    if (item.quality > 0) badges.innerHTML += `<span class="badge quality">Q${item.quality}</span>`;
-    if (item.is_mypage)   badges.innerHTML += '<span class="badge mypage">Main</span>';
+    if (item.quality > 0) badge('quality', `Q${item.quality}`);
+    if (item.is_mypage)   badge('mypage', 'Main');
   }
   info.appendChild(badges);
   card.appendChild(info);
@@ -637,38 +656,30 @@ async function loadFireTags() {
 ['team-mode', 'team-main', 'team-strategy', 'team-hp'].forEach(id =>
   document.getElementById(id).addEventListener('change', () => { if (activeTab === 'team') render(); }));
 
-// Small DOM helper: text always goes in as text, never as HTML
-function teamEl(tag, className, text) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
-
 function teamSection(title, subtitle) {
-  const sec = teamEl('section', 'team-section');
-  sec.appendChild(teamEl('h2', 'team-title', title));
-  if (subtitle) sec.appendChild(teamEl('p', 'team-sub', subtitle));
+  const sec = makeEl('section', 'team-section');
+  sec.appendChild(makeEl('h2', 'team-title', title));
+  if (subtitle) sec.appendChild(makeEl('p', 'team-sub', subtitle));
   return sec;
 }
 
 function teamChips(list) {
-  const wrap = teamEl('div', 'team-chips');
+  const wrap = makeEl('div', 'team-chips');
   list.forEach(({ text, off }) =>
-    wrap.appendChild(teamEl('span', `team-chip${off ? ' locked' : ''}`, off ? `${text} (${off})` : text)));
+    wrap.appendChild(makeEl('span', `team-chip${off ? ' locked' : ''}`, off ? `${text} (${off})` : text)));
   return wrap;
 }
 
 function teamCard(item, type, tag, { label, meta, chips, note }) {
-  const row = teamEl('div', 'team-card');
+  const row = makeEl('div', 'team-card');
   const card = makeCard(item, type);
   row.appendChild(card);
-  const body = teamEl('div', 'team-card-body');
-  if (label) body.appendChild(teamEl('div', 'team-label', label));
-  body.appendChild(teamEl('div', 'team-name', tag.name));
-  if (meta) body.appendChild(teamEl('div', 'team-meta', meta));
+  const body = makeEl('div', 'team-card-body');
+  if (label) body.appendChild(makeEl('div', 'team-label', label));
+  body.appendChild(makeEl('div', 'team-name', tag.name));
+  if (meta) body.appendChild(makeEl('div', 'team-meta', meta));
   body.appendChild(teamChips(chips));
-  if (note) body.appendChild(teamEl('div', 'team-note', note));
+  if (note) body.appendChild(makeEl('div', 'team-note', note));
   row.appendChild(body);
   return row;
 }
@@ -730,7 +741,7 @@ function renderTeam() {
   document.getElementById('count-label').textContent = '';
   updatePageInfo();
   view.textContent = '';
-  if (!fireTags) { view.appendChild(teamEl('p', 'team-sub', 'Loading Fire tags…')); loadFireTags(); return; }
+  if (!fireTags) { view.appendChild(makeEl('p', 'team-sub', 'Loading Fire tags…')); loadFireTags(); return; }
 
   const val = id => document.getElementById(id).value;
   const options = { mode: val('team-mode'), mainType: val('team-main'), strategy: val('team-strategy'), hp: Number(val('team-hp')) };
@@ -739,14 +750,14 @@ function renderTeam() {
   if (teamResult?.key !== key) startTeamSearch(key, optionsKey, options);
   // While an update is computed, keep showing the last answer for the same options
   if (teamResult?.optionsKey !== optionsKey) {
-    view.appendChild(teamEl('p', 'team-sub', 'Working out the best team…'));
+    view.appendChild(makeEl('p', 'team-sub', 'Working out the best team…'));
     return;
   }
   if (teamResult.error) {
-    view.appendChild(teamEl('p', 'team-warning', `The suggester failed: ${teamResult.error}`));
+    view.appendChild(makeEl('p', 'team-warning', `The suggester failed: ${teamResult.error}`));
     return;
   }
-  if (teamResult.key !== key) view.appendChild(teamEl('p', 'team-sub', 'Updating…'));
+  if (teamResult.key !== key) view.appendChild(makeEl('p', 'team-sub', 'Updating…'));
   const { grid: g, team: t } = teamResult;
   // The worker returns copies; show the current item where it still exists
   const live = Object.fromEntries(['weapons', 'characters'].map(type =>
@@ -757,14 +768,14 @@ function renderTeam() {
   const gridSec = teamSection('Weapon grid', g.weapons.length
     ? `Main summon: ${g.summon}, with a helper's ${g.summon}. The percentage is how much each weapon adds to the grid's score.`
     : '');
-  const gridList = teamEl('div', 'team-list');
+  const gridList = makeEl('div', 'team-list');
   g.weapons.forEach(w => gridList.appendChild(teamCard(current(w.item, 'weapons'), 'weapons', w.tag, {
     label: w === g.main ? 'Main hand' : '',
     meta:  `Skill Lv ${w.item.skill_level} · +${w.share.toFixed(1)}%`,
     chips: w.reasons,
   })));
   gridSec.appendChild(gridList);
-  g.warnings.forEach(msg => gridSec.appendChild(teamEl('p', 'team-warning', msg)));
+  g.warnings.forEach(msg => gridSec.appendChild(makeEl('p', 'team-warning', msg)));
   view.appendChild(gridSec);
 
   // Characters
@@ -778,7 +789,7 @@ function renderTeam() {
   const teamSec = teamSection('Characters', t.front.length
     ? 'Picked beside your main character. Two versions of the same character are never put in one team.'
     : 'No tagged Fire characters in your roster yet.');
-  const charList = teamEl('div', 'team-list');
+  const charList = makeEl('div', 'team-list');
   t.front.forEach(c => charList.appendChild(charCard(c, 'Front row')));
   t.back.forEach(c => charList.appendChild(charCard(c, 'Back row')));
   teamSec.appendChild(charList);
@@ -786,7 +797,7 @@ function renderTeam() {
 
   if (t.others.length) {
     const sec = teamSection('Next best');
-    const list = teamEl('div', 'team-list');
+    const list = makeEl('div', 'team-list');
     t.others.forEach(c => list.appendChild(charCard(c, '')));
     sec.appendChild(list);
     view.appendChild(sec);
@@ -871,21 +882,36 @@ function showDetail(item, type, imgSrc) {
     : (dbGet(type, item.master_id)?._pageName || (name ? name.replace(/ /g, '_') : null));
   const wikiUrl  = wikiSlug ? `https://gbf.wiki/${encodeURIComponent(wikiSlug)}` : null;
 
-  document.getElementById('detail-body').innerHTML = `
-    <div class="detail-id">${type.slice(0,-1).toUpperCase()}</div>
-    ${name ? `<div class="detail-name">${name}</div>` : ''}
-    <div class="detail-element ${item.element}">${item.element || '—'}</div>
-    ${wikiUrl ? `<div class="detail-row"><span class="label">Wiki</span><span class="value"><a href="${wikiUrl}" target="_blank" rel="noopener noreferrer" class="wiki-link">Wiki Page ↗</a></span></div>` : ''}
-    ${rows.map(([l,v]) => `<div class="detail-row"><span class="label">${l}</span><span class="value">${v}</span></div>`).join('')}
-    ${type === 'weapons' && item.skill1 ? `
-      <div class="detail-row"><span class="label">Skill 1</span><span class="value" style="font-size:10px">${item.skill1}</span></div>
-      ${item.skill2 ? `<div class="detail-row"><span class="label">Skill 2</span><span class="value" style="font-size:10px">${item.skill2}</span></div>` : ''}
-      ${item.skill3 ? `<div class="detail-row"><span class="label">Skill 3</span><span class="value" style="font-size:10px">${item.skill3}</span></div>` : ''}
-    ` : ''}
-    ${type === 'weapons' && item.augment?.length ? `
-      <div class="augment-list">${item.augment.map(a => `<div>Skill ${a.skill_id} ${a.show_value}</div>`).join('')}</div>
-    ` : ''}
-  `;
+  const body = document.getElementById('detail-body');
+  body.replaceChildren(makeEl('div', 'detail-id', type.slice(0, -1).toUpperCase()));
+  if (name) body.appendChild(makeEl('div', 'detail-name', name));
+  body.appendChild(makeEl('div', `detail-element ${item.element}`, item.element || '—'));
+
+  const addRow = (label, value) => {
+    const row = makeEl('div', 'detail-row');
+    const val = makeEl('span', 'value', value);
+    row.append(makeEl('span', 'label', label), val);
+    body.appendChild(row);
+    return val;
+  };
+  if (wikiUrl) {
+    const link = makeEl('a', 'wiki-link', 'Wiki Page ↗');
+    link.href = wikiUrl;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    addRow('Wiki').appendChild(link);
+  }
+  rows.forEach(([label, value]) => addRow(label, value));
+  if (type === 'weapons' && item.skill1) {
+    [item.skill1, item.skill2, item.skill3].forEach((skill, i) => {
+      if (skill) addRow(`Skill ${i + 1}`, skill).style.fontSize = '10px';
+    });
+  }
+  if (type === 'weapons' && item.augment?.length) {
+    const list = makeEl('div', 'augment-list');
+    item.augment.forEach(a => list.appendChild(makeEl('div', '', `Skill ${a.skill_id} ${a.show_value}`)));
+    body.appendChild(list);
+  }
 }
 
 document.getElementById('detail-close').addEventListener('click', closeDetail);

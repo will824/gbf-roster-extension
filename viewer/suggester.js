@@ -66,7 +66,7 @@
   const LIMIT_ONE = new Set(['dark opus', 'ultima', 'draconic', 'draconicprovenance']);
 
   const SUMMONS = {
-    omega:  { id: '2040034000', name: 'Colossus Omega', aura: { 3: 100, 4: 120, 5: 140 }, levels: { 230: 150, 240: 160, 250: 170 } },
+    omega:  { id: '2040034000', name: 'Colossus Omega', aura: { 0: 50, 3: 100, 4: 120, 5: 140 }, levels: { 230: 150, 240: 160, 250: 170 } },
     primal: { id: '2040094000', name: 'Agni',           aura: { 0: 80, 3: 120, 4: 140, 5: 150 }, levels: { 250: 170 } },
   };
 

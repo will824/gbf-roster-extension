@@ -106,6 +106,14 @@
     return true;
   }
 
+  // Unlocked, and the conditions that depend on the rest of the grid are met.
+  function isActive(e, item, grid) {
+    if (!isUnlocked(e, item)) return false;
+    if (e.needs_aura && grid.topAura < e.needs_aura) return false;
+    if (e.effect === 'four_of_type' && grid.maxType < 4) return false;
+    return true;
+  }
+
   // ── Grid scoring ───────────────────────────────────────────────────────────
   function scoreGrid(grid, opts) {
     const sum = { primal: {}, omega: {}, ex: {}, none: {} };
@@ -132,13 +140,13 @@
     };
     const boosted = frame => frame === 'primal' ? 1 + aura.primal / 100 : frame === 'omega' ? 1 + aura.omega / 100 : 1;
     const topAura = Math.max(aura.primal, aura.omega);
+    const maxType = Math.max(0, ...Object.values(typeCount));
 
     let voltage = 0, convergence = 0, capKey = 0, seraphic = 0;
     grid.forEach(w => {
       const slv = Number(w.item.skill_level) || 1;
       w.tag.effects.forEach(e => {
-        if (!isUnlocked(e, w.item)) return;
-        if (e.needs_aura && topAura < e.needs_aura) return;
+        if (!isActive(e, w.item, { topAura, maxType })) return;
         const flat = (e.value || 0) * scale15(slv);
         switch (e.effect) {
           case 'atk':              add(e.frame, 'atk', at(ATK[e.tier], slv)); break;
@@ -166,7 +174,7 @@
           case 'echo':             add(e.frame, 'echo', flat); break;
           case 'per_type':         voltage += e.value * typeCount[w.tag.type]; break;
           case 'per_series':       add('ex', 'atk', e.value * seriesCount[e.series]); break;
-          case 'four_of_type':     if (Math.max(...Object.values(typeCount)) >= 4) { convergence += e.value; add('none', 'capAll', e.cap_all); } break;
+          case 'four_of_type':     convergence += e.value; add('none', 'capAll', e.cap_all); break;
           case 'per_omega':        add('ex', 'atk', flat * omegaWeapons); add('none', 'capAll', e.cap_all * scale15(slv) * omegaWeapons); break;
         }
       });
@@ -201,7 +209,7 @@
       damage = softCap(base * ASSUME.skillRatio, cap) * p(seraphic) + suppAll + Math.min(CAPS.suppSkill, both('suppSkill'));
     }
     const hp = Math.max(-50, both('hp'));
-    return { score: damage * Math.pow(p(hp), ASSUME.hpWeight), attack, critRate, hp, capAll, aura };
+    return { score: damage * Math.pow(p(hp), ASSUME.hpWeight), attack, critRate, hp, capAll, aura, topAura, maxType };
   }
 
   // ── Grid search ────────────────────────────────────────────────────────────
@@ -342,7 +350,7 @@
 
   // Short plain-language reason for one skill
   const FRAME_LABEL = { primal: 'Primal', omega: 'Omega', ex: 'EX', none: '' };
-  function describe(e, item) {
+  function describe(e, item, grid) {
     const f = FRAME_LABEL[e.frame] ? FRAME_LABEL[e.frame] + ' ' : '';
     const n = v => Number(v).toLocaleString('en-US');
     const names = {
@@ -355,7 +363,8 @@
       echo: 'Bonus damage', per_type: 'Per same weapon type', per_series: 'Per Epic weapon',
       four_of_type: '4 of one type', per_omega: 'Per Omega weapon', omega_boost: `Omega skills +${e.value}%`, primal_boost: `Primal skills +${e.value}%`,
     };
-    return { text: (e.estimate ? '~ ' : '') + (names[e.effect] || e.effect), locked: !isUnlocked(e, item) };
+    const off = !isUnlocked(e, item) ? 'locked' : !isActive(e, item, grid) ? 'inactive' : '';
+    return { text: (e.estimate ? '~ ' : '') + (names[e.effect] || e.effect), off };
   }
 
   // ── Character scoring ──────────────────────────────────────────────────────

@@ -654,8 +654,8 @@ function teamSection(title, subtitle) {
 
 function teamChips(list) {
   const wrap = teamEl('div', 'team-chips');
-  list.forEach(({ text, locked }) =>
-    wrap.appendChild(teamEl('span', `team-chip${locked ? ' locked' : ''}`, locked ? `${text} (locked)` : text)));
+  list.forEach(({ text, off }) =>
+    wrap.appendChild(teamEl('span', `team-chip${off ? ' locked' : ''}`, off ? `${text} (${off})` : text)));
   return wrap;
 }
 

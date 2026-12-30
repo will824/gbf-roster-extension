@@ -94,7 +94,8 @@ Browsing the game adds and updates items at any time. **Removing** an item takes
 
 - Opening page 1 of an unfiltered list starts a scan. The other pages may follow in any order.
 - It is complete once every page has been seen and at least as many different items as the game says the list holds.
-- It is dropped, and nothing is removed, if the number of items, the number of pages or the sort order changes, or if it takes more than 60 minutes. Open page 1 to start again.
+- It is dropped, and nothing is removed, if the number of items, the number of pages or the sort order changes, if the game does not give them as numbers, or if it takes more than 60 minutes. Open page 1 to start again.
+- One limit: if one item leaves the list and another arrives while you are scanning, the total stays the same, and an item that shifts onto a page you have already seen can be removed. It comes back when you view its page again.
 
 **Used-up items** (sold, reduced, used as material) stay in the viewer until the next complete scan of the place they were in. When more items are saved for a place than the game says it holds, the viewer shows `N saved items may no longer exist - scan all pages to clean up`.
 
@@ -115,6 +116,7 @@ The viewer shows the status of each scan:
 | `✓ All captured — scroll again for new items` | The last scan of this place is complete |
 | `⚠ X of Y pages — scroll to load remaining` | More pages have to be seen |
 | `⚠ N of N pages, but only X of Y items — open page 1 to scan again` | The list shifted while you browsed it |
+| `⚠ N of N pages, but the game gave no item total — open page 1 to scan again` | A stored scan has no total to compare against |
 | `⚠ Scan expired — open page 1 to start again` | The scan was not finished within 60 minutes |
 | `⚠ No scan in progress — open page 1 and go through every page` | Nothing is being scanned, for example because the list changed during a scan |
 | `The last page captured was filtered — it does not count towards a scan` | Turn the in-game filter off to scan |

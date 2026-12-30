@@ -196,6 +196,11 @@ function pruneUnseen(items, place, scan) {
   );
 }
 
+// A page number or item total that can be trusted to decide a deletion.
+function isCount(n) {
+  return Number.isInteger(n) && n >= 0;
+}
+
 // ── Capture ────────────────────────────────────────────────────────────────
 async function handleItems({ category, items, place = null, pagination, filtered }) {
   const res = await chrome.storage.local.get([category, 'scans', 'totals', 'session_added']);
@@ -216,14 +221,18 @@ async function handleItems({ category, items, place = null, pagination, filtered
 
   // A filtered page covers a subset of the list, so it never touches the scan.
   if (place && pagination && !filtered) {
-    const { current, count } = pagination;
-    const key    = `${category}/${place}`;
-    const scans  = { ...res.scans };
-    const totals = { ...res.totals, [category]: { ...res.totals?.[category] } };
-    if (Number.isInteger(count)) totals[category][place] = count;
+    const { current, last, count } = pagination;
+    const key      = `${category}/${place}`;
+    const scans    = { ...res.scans };
+    const totals   = { ...res.totals, [category]: { ...res.totals?.[category] } };
+    const readable = [current, last, count].every(isCount);
+    if (readable) totals[category][place] = count;
 
-    // A stash can be emptied by the game saying so; the inventory never is.
-    if (place !== 'inventory' && current === 1 && count === 0 && items.length === 0) {
+    if (!readable) {
+      // A page that cannot be compared with the scan ends it.
+      delete scans[key];
+    } else if (place !== 'inventory' && current === 1 && count === 0 && items.length === 0) {
+      // A stash can be emptied by the game saying so; the inventory never is.
       list = list.filter(item => placeOf(item) !== place);
       delete scans[key];
     } else {

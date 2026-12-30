@@ -34,7 +34,8 @@
   // summons, party candidates, unknown paths) may show items the player does not
   // own.
   function routeFor(url) {
-    const path = new URL(url, window.location.href).pathname;
+    const { origin, pathname: path } = new URL(url, window.location.href);
+    if (origin !== window.location.origin) return null;   // not the game
     let m;
     if ((m = path.match(/^\/(npc|weapon|summon)\/list\/(\d+)\/?$/))) {
       return { category: CATEGORY[m[1]], place: 'inventory', page: Number(m[2]) };
@@ -98,13 +99,12 @@
     }
 
     const pagination = {
-      current: Number(data.current) || route.page,
-      last:    Number(data.last)    || 0,
+      current: toPage(data.current, route.page),
+      last:    toCount(data.last),
       count:   toCount(data.count),
       sort:    JSON.stringify([data.options?.sort ?? null, data.options?.sort_type ?? null]),
     };
-    // Without options there is no telling whether the list is filtered.
-    const filtered = !data.options || isFilterActive(data.options);
+    const filtered = isFilterActive(data.options);
 
     // An empty list matters only when the game says the whole list is empty.
     const saysEmpty = data.list.length === 0 && !filtered && pagination.count === 0;
@@ -121,11 +121,20 @@
   }
 
   // ── Helpers ─────────────────────────────────────────────────────────────────
-  // Number of items in the whole list, or null when the response does not say.
+  // The game gives counts and page numbers as integers or strings of digits.
+  // Anything else is null: Number() would read false, [] or ' ' as 0 and true
+  // as 1, and those decide what gets deleted.
   function toCount(value) {
-    if (value === null || value === undefined || value === '') return null;
-    const n = Number(value);
-    return Number.isInteger(n) && n >= 0 ? n : null;
+    const n = typeof value === 'string' && /^\d+$/.test(value.trim()) ? Number(value) : value;
+    return Number.isSafeInteger(n) && n >= 0 ? n : null;
+  }
+
+  // The page a list response is for. The page asked for stands in only when the
+  // response gives none (or 0), not when it gives something unreadable.
+  function toPage(value, asked) {
+    if (value === undefined || value === null || value === '') return asked;
+    const n = toCount(value);
+    return n === 0 ? asked : n;
   }
 
   // filter["6"] is the 6-element bitmask; filter["5"] is the rarity bitmask.
@@ -140,14 +149,15 @@
   //   All values are "000..." when no filter is active.
   //   Any non-zero digit in any key means a filter is set.
   // options.rarity: '1'=N, '2'=R, '3'=SR, '4'=SSR; '' / absent = no rarity filter.
+  // Every inventory and stash page has a filter object with keys: without one
+  // there is no telling whether the list is filtered, so it counts as filtered.
   function isFilterActive(options) {
-    if (!options) return false;
+    const f = options?.filter;
+    if (!f || typeof f !== 'object' || Array.isArray(f) || !Object.keys(f).length) return true;
     // Rarity filter
     if (options.rarity && options.rarity !== '0' && options.rarity !== '') return true;
     // Any filter key with a non-zero digit
-    const f = options.filter;
-    if (f && Object.values(f).some(v => /[^0]/.test(String(v)))) return true;
-    return false;
+    return Object.values(f).some(v => /[^0]/.test(String(v)));
   }
 
   // ── Character Parser ─────────────────────────────────────────────────────────

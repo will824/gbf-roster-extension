@@ -109,7 +109,7 @@ function createPage(extension) {
   }
 
   const window = {
-    location: { href: `${GAME}/` },
+    location: { href: `${GAME}/`, origin: GAME },
     XMLHttpRequest: FakeXHR,
     fetch: async () => {
       const body = nextBody;
@@ -155,7 +155,7 @@ function createPage(extension) {
     async browseXHR(route, response) {
       nextBody = JSON.stringify(response);
       const xhr = new window.XMLHttpRequest();
-      xhr.open('POST', `${GAME}${route}?_=1&uid=2`);
+      xhr.open('POST', new URL(`${route}?_=1&uid=2`, GAME).href);
       xhr.send();
       return settle();
     },

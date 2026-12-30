@@ -108,6 +108,7 @@ test('a response without a page count deletes nothing', async () => {
   const { ext, page } = await scanned(ALL);
 
   await browseInventory(page, 'weapon', ['w1'], [1], { last: undefined });
+  await browseInventory(page, 'weapon', ['w1'], [1], { last: 0 });
 
   assert.deepStrictEqual(stored(ext), sorted(ALL));
 });

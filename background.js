@@ -334,9 +334,9 @@ function readItem(item) {
   if (!item || !isId(item.instance_id) || !isId(item.master_id)) return null;
 
   const clean = {
-    level: 0,
-    evolution: 0,
     ...item,
+    level:       item.level ?? 0,
+    evolution:   item.evolution ?? 0,
     instance_id: String(item.instance_id),
     master_id:   String(item.master_id),
     place: typeof item.place === 'string' && PLACE_RE.test(item.place) ? item.place : 'inventory',

@@ -339,6 +339,12 @@ h1 span { color: var(--gold); }
 .page-info.incomplete { color: #c8842a; }
 .page-info.complete   { color: #3a9a5c; }
 
+/* Stash scans and out-of-date warnings */
+.scan-notes           { padding: 0 32px; }
+.scan-note            { font-size: 12px; color: var(--text-dim); letter-spacing: .04em; margin-bottom: 4px; }
+.scan-note.incomplete { color: #c8842a; }
+.scan-note.complete   { color: #3a9a5c; }
+
 /* ── GRID — full (default) ── */
 .grid {
   display: grid;
@@ -427,6 +433,7 @@ h1 span { color: var(--gold); }
 .badge.phase   { background: rgba(200,168,75,.2);  color: var(--gold);        border: 1px solid rgba(200,168,75,.35); }
 .badge.augment { background: rgba(100,255,180,.2); color: #88ffcc;            border: 1px solid rgba(100,255,180,.35); }
 .badge.quality { background: rgba(180,100,255,.2); color: #cc88ff;            border: 1px solid rgba(180,100,255,.35); }
+.badge.stash   { background: rgba(159,176,212,.2); color: var(--text-bright); border: 1px solid rgba(159,176,212,.45); }
 .badge.mypage  { background: rgba(255,220,50,.2);  color: #ffdd44;            border: 1px solid rgba(255,220,50,.35); }
 
 .in-use-dot {

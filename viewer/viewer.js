@@ -12,6 +12,9 @@ const DB_URLS = {
 const db     = { characters: {}, weapons: {}, summons: {} };
 let roster      = { characters: [], weapons: [], summons: [] };
 let paginations = { characters: {}, weapons: {}, summons: {} };
+let scans       = {};     // "<category>/<place>" → scan, written by background.js
+let totals      = {};     // category → place → items the game says are there
+let lastError   = null;   // last failed save, until the next good one
 let activeTab    = 'characters';
 let activeEl     = 'all';
 let activeEvo    = 'all';
@@ -73,17 +76,15 @@ function ingestDBData(key, data) {
   }
 }
 
-// Enrich stored roster items that lack element using the freshly loaded DB.
-// Updates both the in-memory roster and chrome.storage.local.
-async function enrichRosterFromDB(key) {
-  let changed = false;
-  roster[key].forEach(item => {
+// Fill in the element of items that lack it, from the loaded DB. In memory only:
+// background.js is the only writer of the roster.
+function fillElements(key, items) {
+  items.forEach(item => {
     if (!item.element) {
       const el = (db[key][String(Number(item.master_id))]?.element || '').toLowerCase().trim();
-      if (el) { item.element = el; changed = true; }
+      if (el) item.element = el;
     }
   });
-  if (changed) await chrome.storage.local.set({ [key]: roster[key] });
 }
 
 // Load all DBs — from cache first, network only if cache is empty
@@ -98,7 +99,7 @@ async function loadDB() {
     if (cacheEntry?.data && Object.keys(cacheEntry.data).length > 0) {
       // Cache hit — load from storage
       ingestDBData(key, cacheEntry.data);
-      await enrichRosterFromDB(key);
+      fillElements(key, roster[key]);
       console.log(`[DB] ${key}: loaded ${Object.keys(db[key]).length} entries from cache (synced ${formatAge(cacheEntry.synced_at)} ago)`);
     } else {
       // Cache miss — fetch from network
@@ -121,7 +122,7 @@ async function syncDB(key, url, { silent = false } = {}) {
 
     const data = result.data;
     ingestDBData(key, data);
-    await enrichRosterFromDB(key);
+    fillElements(key, roster[key]);
 
     await chrome.storage.local.set({
       [DB_CACHE_KEYS[key]]: { data, synced_at: Date.now() },
@@ -191,8 +192,11 @@ async function loadFromStorage() {
     'characters', 'weapons', 'summons',
     'pagination_characters', 'pagination_weapons', 'pagination_summons',
     'last_full_sync_characters', 'last_full_sync_weapons', 'last_full_sync_summons',
-    'session_added',
+    'scans', 'totals', 'last_error', 'session_added',
   ]);
+  scans     = res.scans  || {};
+  totals    = res.totals || {};
+  lastError = res.last_error || null;
   lastFullSyncs = {
     characters: res.last_full_sync_characters || 0,
     weapons:    res.last_full_sync_weapons    || 0,
@@ -208,6 +212,8 @@ async function loadFromStorage() {
     weapons:    res.pagination_weapons    || {},
     summons:    res.pagination_summons    || {},
   };
+  Object.keys(roster).forEach(k => fillElements(k, roster[k]));
+  updateSaveError();
   updateStats(res.session_added || 0);
   const hasData = roster.characters.length || roster.weapons.length || roster.summons.length;
   document.getElementById('empty-state').style.display = hasData ? 'none' : '';
@@ -235,7 +241,7 @@ document.getElementById('sync-toggle-btn').addEventListener('click', async () =>
 });
 
 // ── Live updates — listen to storage changes from content script ───────────
-chrome.storage.onChanged.addListener(async (changes, area) => {
+chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
 
   if ('sync_enabled' in changes) {
@@ -246,8 +252,13 @@ chrome.storage.onChanged.addListener(async (changes, area) => {
   rosterKeys.forEach(k => { roster[k] = changes[k].newValue || []; });
 
   // Enrich any newly-arrived items that have no element yet
-  if (rosterKeys.length) {
-    await Promise.all(rosterKeys.map(k => enrichRosterFromDB(k)));
+  rosterKeys.forEach(k => fillElements(k, roster[k]));
+
+  if (changes.scans)  scans  = changes.scans.newValue  || {};
+  if (changes.totals) totals = changes.totals.newValue || {};
+  if (changes.last_error) {
+    lastError = changes.last_error.newValue || null;
+    updateSaveError();
   }
 
   const hasData = roster.characters.length || roster.weapons.length || roster.summons.length;
@@ -278,9 +289,52 @@ chrome.storage.onChanged.addListener(async (changes, area) => {
   render();
 });
 
+// ── Places and scan status ─────────────────────────────────────────────────
+const SCAN_TTL_MS = 60 * 60 * 1000;   // same as background.js
+
+function placeOf(item)     { return item.place || 'inventory'; }
+function isStashed(item)   { return placeOf(item).startsWith('stash:'); }
+function stashId(place)    { return place.slice('stash:'.length); }
+
+// Status of the current scan of one place of a category
+function scanStatus(category, place) {
+  const scan = scans[`${category}/${place}`];
+  if (scan?.completed_at) {
+    return { text: '✓ All captured — scroll again for new items', state: 'complete' };
+  }
+  let text = '⚠ No scan in progress — open page 1 and go through every page';
+  if (scan && Date.now() - scan.start > SCAN_TTL_MS) {
+    text = '⚠ Scan expired — open page 1 to start again';
+  } else if (scan?.last > 0) {
+    const seen = scan.pages.filter(p => p >= 1 && p <= scan.last).length;
+    text = seen < scan.last
+      ? `⚠ ${seen} of ${scan.last} pages — scroll to load remaining`
+      : `⚠ ${seen} of ${scan.last} pages, but only ${scan.ids.length} of ${scan.count} items — open page 1 to scan again`;
+  }
+  return { text, state: 'incomplete' };
+}
+
+// Every place of a category that has items, a total or a scan
+function placesOf(category) {
+  const saved = {};
+  (roster[category] || []).forEach(i => { saved[placeOf(i)] = (saved[placeOf(i)] || 0) + 1; });
+  const names = new Set([
+    ...Object.keys(saved),
+    ...Object.keys(totals[category] || {}),
+    ...Object.keys(scans).filter(k => k.startsWith(`${category}/`)).map(k => k.slice(category.length + 1)),
+  ]);
+  return [...names].sort().map(place => ({
+    place,
+    saved:   saved[place] || 0,
+    total:   totals[category]?.[place],
+    hasScan: !!scans[`${category}/${place}`],
+  }));
+}
+
 function updatePageInfo() {
-  const el  = document.getElementById('page-info');
-  const lfs = document.getElementById('last-full-sync');
+  const el    = document.getElementById('page-info');
+  const lfs   = document.getElementById('last-full-sync');
+  const notes = document.getElementById('scan-notes');
 
   // Update last full sync label for the active tab
   const lfsTs = lastFullSyncs[activeTab];
@@ -292,34 +346,49 @@ function updatePageInfo() {
     lfs.style.display = 'none';
   }
 
-  // Page progress is only meaningful when viewing the full unfiltered list.
-  // When an element filter is active the pagination data doesn't correspond
-  // to what the user is looking at, so hide it to avoid confusion.
-  if (activeEl !== 'all') {
-    el.textContent = '';
-    el.className = 'page-info';
-    return;
-  }
-  const p = paginations[activeTab];
-  if (p?.last > 0) {
-    if (p.filtered) {
-      // Last captured page came from a filtered in-game browse — full-scan status unknown.
-      el.textContent = '⚠ Last scan was filtered — browse all items for full status';
-      el.className = 'page-info incomplete';
-    } else {
-      const done = p.current >= p.last;
-      if (done) {
-        el.textContent = '✓ All captured — scroll again for new items';
-        el.className = 'page-info complete';
+  el.textContent = '';
+  el.className = 'page-info';
+  notes.textContent = '';
+  const addNote = (text, state) => {
+    const line = document.createElement('div');
+    line.className = `scan-note ${state}`;
+    line.textContent = text;
+    notes.appendChild(line);
+  };
+
+  placesOf(activeTab).forEach(({ place, saved, total, hasScan }) => {
+    const stash  = place !== 'inventory';
+    const prefix = stash ? `Stash ${stashId(place)}: ` : '';
+
+    // Nothing to say about a place no list page was seen for, or an empty stash
+    if ((hasScan || total !== undefined) && !(stash && total === 0 && !saved)) {
+      const status = scanStatus(activeTab, place);
+      if (stash) {
+        addNote(prefix + status.text, status.state);
       } else {
-        el.textContent = `⚠ Page ${p.current} / ${p.last} — scroll to load remaining`;
-        el.className = 'page-info incomplete';
+        el.textContent = status.text;
+        el.className = `page-info ${status.state}`;
       }
     }
-  } else {
-    el.textContent = '';
-    el.className = 'page-info';
+
+    // The total alone never deletes anything: it only says a scan is worth it
+    if (total !== undefined && saved > total) {
+      const n = saved - total;
+      addNote(`⚠ ${prefix}${n} saved ${n === 1 ? 'item' : 'items'} may no longer exist - scan all pages to clean up`, 'incomplete');
+    }
+  });
+
+  if (paginations[activeTab]?.filtered) {
+    addNote('The last page captured was filtered — it does not count towards a scan', '');
   }
+}
+
+function updateSaveError() {
+  const bar = document.getElementById('save-error');
+  bar.classList.toggle('hidden', !lastError);
+  bar.textContent = lastError
+    ? `⚠ Last save failed (${formatLastSeen(lastError.at)}): ${lastError.message} — browse that page again to retry`
+    : '';
 }
 
 function updateStats(sessionAdded) {
@@ -349,6 +418,7 @@ document.querySelectorAll('.tab').forEach(btn => {
     document.querySelectorAll('[data-extra]').forEach(p => p.classList.remove('active'));
     document.getElementById('evo-select').value = 'all';
     document.getElementById('ring-filter').style.display = activeTab === 'characters' ? '' : 'none';
+    document.getElementById('stash-filter').style.display = activeTab === 'characters' ? 'none' : '';
     document.getElementById('sort-select').value = 'stars';
     rebuildDynamicFilters();
     render();
@@ -483,6 +553,7 @@ function render() {
   if (activeEvo !== 'all')   items = items.filter(i => String(i.evolution) === activeEvo);
   if (activeExtra.has('used')) items = items.filter(i => i.is_used);
   if (activeExtra.has('ring')) items = items.filter(i => i.has_npcaugment);
+  if (activeExtra.has('hide-stash')) items = items.filter(i => !isStashed(i));
   if (activeSeries !== 'all') items = items.filter(i => getSeries(activeTab, i.master_id) === activeSeries);
 
   if (activeTab === 'characters') {
@@ -600,6 +671,12 @@ function makeCard(item, type) {
     if (item.quality > 0) badges.innerHTML += `<span class="badge quality">Q${item.quality}</span>`;
     if (item.is_mypage)   badges.innerHTML += '<span class="badge mypage">Main</span>';
   }
+  if (isStashed(item)) {
+    const badge = document.createElement('span');
+    badge.className = 'badge stash';
+    badge.textContent = 'Stash';
+    badges.appendChild(badge);
+  }
   info.appendChild(badges);
   card.appendChild(info);
   card.addEventListener('click', () => showDetail(item, type, imgSrc));
@@ -666,6 +743,7 @@ function showDetail(item, type, imgSrc) {
     ];
   }
 
+  if (isStashed(item)) rows.push(['Stash', '']);   // value set as text below
   rows.push(['Last Synced', formatLastSeen(item.last_seen)]);
 
   const wikiSlug = type === 'summons'
@@ -688,6 +766,11 @@ function showDetail(item, type, imgSrc) {
       <div class="augment-list">${item.augment.map(a => `<div>Skill ${a.skill_id} ${a.show_value}</div>`).join('')}</div>
     ` : ''}
   `;
+
+  if (isStashed(item)) {
+    const label = [...document.querySelectorAll('#detail-body .label')].find(l => l.textContent === 'Stash');
+    label.nextElementSibling.textContent = stashId(placeOf(item));
+  }
 }
 
 document.getElementById('detail-close').addEventListener('click', closeDetail);
@@ -717,38 +800,34 @@ document.getElementById('import-input').addEventListener('change', async e => {
   if (!file) return;
   e.target.value = '';
 
+  let data;
   try {
-    const data = JSON.parse(await file.text());
-
+    data = JSON.parse(await file.text());
     if (data.type === 'gbf_database') {
       await importDatabase(data);
-    } else {
-      await importRoster(data);
+      return;
     }
   } catch (err) {
     showStatus('❌ Invalid JSON file', 'error');
+    return;
   }
+  await importRoster(data);
 });
 
+// background.js does the merge, so an import cannot overwrite a capture
 async function importRoster(data) {
-  const existing = await chrome.storage.local.get(['characters', 'weapons', 'summons']);
-  const merged   = {
-    characters: existing.characters || [],
-    weapons:    existing.weapons    || [],
-    summons:    existing.summons    || [],
-  };
-  let added = 0;
-  ['characters', 'weapons', 'summons'].forEach(key => {
-    if (!Array.isArray(data[key])) return;
-    data[key].forEach(item => {
-      if (!merged[key].find(x => x.instance_id === item.instance_id)) {
-        merged[key].push(item);
-        added++;
-      }
-    });
-  });
-  await chrome.storage.local.set({ ...merged, last_updated: Date.now() });
-  showStatus(`✅ Roster imported — ${added} new items added`, 'success');
+  const res = await askBackground({ type: 'GBF_IMPORT', data });
+  if (res.ok) showStatus(`✅ Roster imported — ${res.added} new items added`, 'success');
+  else        showStatus(`❌ Import failed: ${res.error}`, 'error');
+}
+
+// Send a message to background.js; a missing answer counts as a failure
+async function askBackground(msg) {
+  try {
+    return await chrome.runtime.sendMessage(msg) || { ok: false, error: 'no answer' };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
 }
 
 async function importDatabase(data) {
@@ -763,7 +842,7 @@ async function importDatabase(data) {
     total += Object.keys(db[key]).length;
   });
 
-  await Promise.all(keys.filter(k => data[k]).map(k => enrichRosterFromDB(k)));
+  keys.forEach(k => fillElements(k, roster[k]));
 
   await chrome.storage.local.set(update);
   updateSyncPanel();
@@ -775,6 +854,7 @@ async function importDatabase(data) {
 // Export roster
 document.getElementById('export-btn').addEventListener('click', async () => {
   const res = await chrome.storage.local.get(['characters', 'weapons', 'summons']);
+  ['characters', 'weapons', 'summons'].forEach(k => fillElements(k, res[k] || []));
   downloadJSON({
     type:        'gbf_roster',
     exported_at: new Date().toISOString(),
@@ -811,8 +891,9 @@ document.getElementById('export-db-btn').addEventListener('click', async () => {
 // Clear roster only
 document.getElementById('clear-btn').addEventListener('click', async () => {
   if (!confirm('Clear all captured roster data? This cannot be undone.')) return;
-  await chrome.runtime.sendMessage({ type: 'GBF_CLEAR' });
-  showStatus('🗑 Roster cleared', 'success');
+  const res = await askBackground({ type: 'GBF_CLEAR' });
+  if (res.ok) showStatus('🗑 Roster cleared', 'success');
+  else        showStatus(`❌ Clear failed: ${res.error}`, 'error');
 });
 
 // ── Status bar ─────────────────────────────────────────────────────────────

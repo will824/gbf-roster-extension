@@ -97,6 +97,7 @@
   <div id="status-bar" class="status-bar hidden">
     <span id="status-text"></span>
   </div>
+  <div id="save-error" class="status-bar error hidden"></div>
 
   <!-- ── CONTROLS ── -->
   <div class="controls" id="controls">
@@ -132,6 +133,7 @@
     <div class="filter-group" id="extra-filters">
       <button class="pill all" data-extra="used">In Use</button>
       <button class="pill all" data-extra="ring" id="ring-filter">Ring</button>
+      <button class="pill all" data-extra="hide-stash" id="stash-filter" style="display:none">Hide Stash</button>
     </div>
 
     <!-- Dynamic dropdowns injected by JS -->
@@ -181,6 +183,7 @@
       <span class="page-info" id="page-info"></span>
       <span class="page-info" id="last-full-sync"></span>
     </div>
+    <div class="scan-notes" id="scan-notes"></div>
     <div class="grid" id="grid"></div>
   </div>
 

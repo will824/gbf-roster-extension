@@ -47,6 +47,7 @@ A Chrome Extension (Manifest V3) that passively captures your Granblue Fantasy i
 - **Weapons and summons in a stash** also show the stash's number
 
 ### Database Enrichment
+- Imported, captured and wiki values are always shown as plain text; HTML entities in wiki names are decoded
 - Pulls names, element, series, type, race, weapon proficiency, rarity, and wiki page name from the [gbf.wiki](https://gbf.wiki) Cargo API
 - Per-table sync buttons with entry count and "last synced X ago" timestamps
 - Cached in `chrome.storage.local` — only re-fetches when you click Sync
@@ -55,7 +56,7 @@ A Chrome Extension (Manifest V3) that passively captures your Granblue Fantasy i
 
 ### Import / Export
 - **Export roster** — downloads `gbf_roster_YYYY-MM-DD.json` with all captured items, their element and where they are kept
-- **Import roster** — adds the items of a previously exported JSON whose instance ID you do not have yet; a file with an item without an ID is rejected
+- **Import roster** — adds the items of an exported JSON whose instance ID you do not have yet (see [Importing](#importing))
 - **Export DB** — bundles all three DB tables into a single file for offline or shared use
 - **Import DB** — load a previously exported DB bundle (detected automatically from the same Import button)
 - **Clear** — wipes the roster, scan state and session counter via a single button
@@ -126,13 +127,30 @@ If saving fails, the viewer shows the error until the next successful save.
 
 ---
 
+## Importing
+
+**Roster files.** The Import button accepts roster exports, including those from version 1.1.0. Items you already have are never changed. An item needs an instance ID and a master ID; an item without them is skipped, and level, uncap and other numbers that are not numbers become 0. The viewer reports `N added, N already there, N skipped`.
+
+**Database files** replace a table only if the new one has at least one row with an ID. Otherwise the saved table is kept, and the viewer says which table was refused and why.
+
+When an import fails, the message says why:
+
+| Message | Meaning |
+|---|---|
+| `the file is not valid JSON` | The file is damaged, or is not a JSON file |
+| `this is not a GBF Roster file` | Valid JSON, but neither a roster nor a database export |
+| `nothing usable in this file` | No item or table in it can be used; nothing was saved |
+| `could not save: …` | The browser refused the write; nothing was saved |
+
+---
+
 ## Database Sync
 
 1. Open the viewer tab
 2. In the **Database** panel below the header, click **Sync** next to each category
 3. The panel shows entry counts and how long ago each table was last synced
 
-The DB is required for names, elements, and most filter dropdowns to work. It only needs to be re-synced when you want fresh wiki data.
+The DB is required for names, elements, and most filter dropdowns to work. It only needs to be re-synced when you want fresh wiki data. If gbf.wiki answers with no usable rows, the saved table is kept and the viewer says so.
 
 Use **Export DB** to bundle all three tables and **Import** to restore them later.
 
@@ -143,7 +161,7 @@ Use **Export DB** to bundle all three tables and **Import** to restore them late
 ```
 gbf-roster-extension/
 ├── manifest.json      — MV3 manifest (version 1.0.3)
-├── background.js      — Service worker: viewer tab, only writer of the roster, scans, DB fetch relay
+├── background.js      — Service worker: viewer tab, only writer of the roster, scans, DB fetch relay and table checks
 ├── content.js         — MAIN world: XHR + fetch intercept, item parsers, filter detection
 ├── bridge.js          — ISOLATED world: relays captures → chrome.runtime.sendMessage
 ├── viewer/

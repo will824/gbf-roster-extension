@@ -130,9 +130,9 @@ If saving fails, the viewer shows the error until the next successful save.
 
 ## Importing
 
-**Roster files.** The Import button accepts roster exports, including those from version 1.1.0. Items you already have are never changed. An item needs an instance ID and a master ID; an item without them is skipped, and level, uncap and other numbers that are not numbers become 0. The viewer reports `N added, N already there, N skipped`.
+**Roster files.** The Import button accepts roster exports, including those from version 1.1.0. Items you already have are never changed. An item needs an instance ID and a master ID; an item without them is skipped, and level, uncap and other numbers that are not numbers become 0. Only text and numbers are read as values. The viewer reports `N added, N already there, N skipped`.
 
-**Database files** replace a table only if the new one has at least one row with an ID. Otherwise the saved table is kept, and the viewer says which table was refused and why.
+**Database files** replace a table only if the new one has at least one row with a numeric ID. Otherwise the saved table is kept, and the viewer says which table was refused and why. Rows without a numeric ID are left out and counted, and the same applies to a sync from gbf.wiki.
 
 When an import fails, the message says why:
 

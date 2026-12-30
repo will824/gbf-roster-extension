@@ -70,9 +70,11 @@ function readItems(list) {
 
 // ── Asset CDN ──────────────────────────────────────────────────────────────
 const CDN = 'https://prd-game-a-granbluefantasy.akamaized.net/assets/img/sp/assets';
-const charImg   = (id, tier) => `${CDN}/npc/m/${id}${tier===81?'_81':tier>=4?'_04':tier>=3?'_03':'_01'}.jpg`;
-const weaponImg = id => `${CDN}/weapon/m/${id}.jpg`;
-const summonImg = id => `${CDN}/summon/m/${id}.jpg`;
+// An ID that could change the path or add a query gives no image
+const assetId   = id => /^[\w-]+$/.test(String(id)) ? id : '';
+const charImg   = (id, tier) => `${CDN}/npc/m/${assetId(id)}${tier===81?'_81':tier>=4?'_04':tier>=3?'_03':'_01'}.jpg`;
+const weaponImg = id => `${CDN}/weapon/m/${assetId(id)}.jpg`;
+const summonImg = id => `${CDN}/summon/m/${assetId(id)}.jpg`;
 
 // ── DB caching ─────────────────────────────────────────────────────────────
 // Each DB is stored in chrome.storage.local as:
@@ -268,7 +270,9 @@ function getCharWeapon(id)         { return dbList('characters', id, 'weapon'); 
 function getWeaponType(id)         { return dbField('weapons', id, 'type'); }
 const RARITY_NUM_TO_LABEL = { '4': 'SSR', '3': 'SR', '2': 'R', '1': 'N' };
 function getRarity(type, id, item)  {
-  return RARITY_NUM_TO_LABEL[item?.rarity] || dbField(type, id, 'rarity');
+  return Object.hasOwn(RARITY_NUM_TO_LABEL, item?.rarity)
+    ? RARITY_NUM_TO_LABEL[item.rarity]
+    : dbField(type, id, 'rarity');
 }
 function getElement(type, item)    { return item.element || dbField(type, item.master_id, 'element')?.toLowerCase() || ''; }
 // Items saved by an earlier import can have a number, or nothing, as an ID
@@ -707,11 +711,15 @@ function render() {
   items.forEach(item => grid.appendChild(makeCard(item, activeTab)));
 }
 
+// Only a known element becomes a class: a value such as "hidden" would pick up
+// other styles
+const ELEMENTS = ['fire', 'water', 'earth', 'wind', 'light', 'dark'];
+const elementClass = element => ELEMENTS.includes(element) ? element : '';
+
 // ── Card ───────────────────────────────────────────────────────────────────
 function makeCard(item, type) {
   const card = document.createElement('div');
-  const el = getElement(type, item);
-  card.className = `card ${el}`;
+  card.className = `card ${elementClass(getElement(type, item))}`;
 
   let imgSrc;
   if (type === 'characters') imgSrc = charImg(item.master_id, item.art_tier);
@@ -856,7 +864,7 @@ function showDetail(item, type, imgSrc) {
   const body = document.getElementById('detail-body');
   body.replaceChildren(makeEl('div', 'detail-id', type.slice(0, -1).toUpperCase()));
   if (name) body.appendChild(makeEl('div', 'detail-name', name));
-  body.appendChild(makeEl('div', `detail-element ${item.element}`, item.element || '—'));
+  body.appendChild(makeEl('div', `detail-element ${elementClass(item.element)}`, item.element || '—'));
 
   const addRow = (label, value) => {
     const row = makeEl('div', 'detail-row');
@@ -1030,7 +1038,7 @@ function groupName(g) {
     '19':'Special Primal','20':'Revans Alt','22':'Diaspora','23':'Evoker',
     '24':'UBaha','25':'Celestial','26':'Special','28':'Sephira'
   };
-  return map[String(g)] || (g ? `Group ${g}` : '—');
+  return Object.hasOwn(map, g) ? map[g] : (g ? `Group ${g}` : '—');
 }
 
 // ── Boot ───────────────────────────────────────────────────────────────────

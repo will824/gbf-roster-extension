@@ -859,7 +859,8 @@ function showDetail(item, type, imgSrc) {
   const wikiSlug = type === 'summons'
     ? dbField('summons', item.master_id, 'link')
     : (dbField(type, item.master_id, '_pageName') || (name ? name.replace(/ /g, '_') : null));
-  const wikiUrl  = wikiSlug ? `https://gbf.wiki/${encodeURIComponent(wikiSlug)}` : null;
+  // encodeURIComponent throws on a lone surrogate, which a file can hold
+  const wikiUrl  = wikiSlug ? `https://gbf.wiki/${encodeURIComponent(wikiSlug.toWellFormed())}` : null;
 
   const body = document.getElementById('detail-body');
   body.replaceChildren(makeEl('div', 'detail-id', type.slice(0, -1).toUpperCase()));

@@ -37,6 +37,21 @@ function formatLastSeen(ts) {
   } catch (_) { return '—'; }
 }
 
+// ── Saved values ───────────────────────────────────────────────────────────
+// What is already saved may come from a file that was not fully checked, so it
+// is read with the same rules background.js applies before saving.
+function isText(value) {
+  return typeof value === 'string' || Number.isFinite(value);
+}
+
+function isRecord(value) {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isRowId(id) {
+  return isText(id) && /^\d+$/.test(String(id).trim()) && Number(id) > 0;
+}
+
 // ── Asset CDN ──────────────────────────────────────────────────────────────
 const CDN = 'https://prd-game-a-granbluefantasy.akamaized.net/assets/img/sp/assets';
 const charImg   = (id, tier) => `${CDN}/npc/m/${id}${tier===81?'_81':tier>=4?'_04':tier>=3?'_03':'_01'}.jpg`;
@@ -58,11 +73,7 @@ const DB_CACHE_KEYS = {
 // text, which is still only ever shown as text. `<` is escaped before parsing, so
 // a tag stays readable instead of becoming an element of the (inert) document.
 function plainText(value) {
-  if (Array.isArray(value)) return value.map(plainText);
-  if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, plainText(v)]));
-  }
-  let text = String(value ?? '');
+  let text = String(value);
   for (let pass = 0; pass < 3 && text.includes('&'); pass++) {
     const html = `<!DOCTYPE html><body>${text.replace(/</g, '&lt;')}`;
     text = new DOMParser().parseFromString(html, 'text/html').body.textContent;
@@ -70,23 +81,35 @@ function plainText(value) {
   return text;
 }
 
-function ingestDBData(key, raw) {
-  const data = plainText(raw);
+// A row as the page uses it: each field is text or a list of text. Nothing
+// deeper is walked, so a nested value cannot overflow the stack.
+function readRow(row) {
+  return Object.fromEntries(Object.entries(row).flatMap(([field, value]) => {
+    if (Array.isArray(value)) return [[field, value.filter(isText).map(plainText)]];
+    return isText(value) ? [[field, plainText(value)]] : [];
+  }));
+}
+
+// Index a table by ID. Rows that cannot be used are left out here too, because a
+// table saved by an earlier version was not cleaned.
+function ingestDBData(key, data) {
   db[key] = {};
-  if (Array.isArray(data)) {
-    data.forEach(row => { if (row?.id) db[key][String(Number(row.id))] = row; });
-  } else {
-    Object.entries(data).forEach(([id, val]) => {
-      db[key][String(Number(id))] = typeof val === 'string' ? { name: val } : val;
-    });
-  }
+  const keyed = !Array.isArray(data);
+  const rows  = !data || typeof data !== 'object' ? []
+    : keyed ? Object.entries(data) : data.map(row => [row?.id, row]);
+
+  rows.forEach(([id, row]) => {
+    if (!isRowId(id)) return;
+    if (keyed && typeof row === 'string') row = { name: row };
+    if (isRecord(row)) db[key][String(Number(id))] = readRow(row);
+  });
   // Arcarum summons use a different ID in-game vs the wiki DB.
   // Observed offset: game_id = wiki_id + 77000, consistent across all known SSR entries.
   // Index each Arcarum row at its game ID too so all lookups (element, name, series) resolve.
   if (key === 'summons') {
-    Object.values(db.summons).forEach(row => {
-      if (row?.series === 'arcarum') {
-        const gameId = String(Number(row.id) + 77000);
+    Object.entries(db.summons).forEach(([id, row]) => {
+      if (row.series === 'arcarum') {
+        const gameId = String(Number(id) + 77000);
         if (!db.summons[gameId]) db.summons[gameId] = row;
       }
     });
@@ -97,7 +120,7 @@ function ingestDBData(key, raw) {
 // background.js is the only writer of the roster.
 function fillElements(key, items) {
   items.forEach(item => {
-    if (!item.element) {
+    if (isRecord(item) && !item.element) {
       const el = (dbField(key, item.master_id, 'element') || '').toLowerCase().trim();
       if (el) item.element = el;
     }
@@ -212,7 +235,7 @@ function makeEl(tag, className, text) {
 }
 
 // ── DB lookup helpers ──────────────────────────────────────────────────────
-function dbGet(type, master_id)   { return db[type][String(Number(master_id))] || null; }
+function dbGet(type, master_id)   { return isRowId(master_id) ? db[type][String(Number(master_id))] || null : null; }
 // A wiki value as text, or null. A table from a file can hold anything.
 function dbField(type, id, field) {
   const value = dbGet(type, id)?.[field];

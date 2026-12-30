@@ -31,6 +31,17 @@ const TEXT_FIELDS = [
   'image_id_2', 'group', 'sold_price', 'archaic', 'lb_class', 'arousal_form_name',
 ];
 
+// ── Values from a file or the wiki ─────────────────────────────────────────
+// Only a string or a finite number is turned into text or a number. Anything
+// else can bring its own `toString`, which throws when the value is converted.
+function isText(value) {
+  return typeof value === 'string' || Number.isFinite(value);
+}
+
+function isRecord(value) {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
 // ── Icon click → open or focus viewer tab ──────────────────────────────────
 chrome.action.onClicked.addListener(async () => {
   const tabs = await chrome.tabs.query({ url: VIEWER_URL });
@@ -337,7 +348,19 @@ chrome.runtime.onInstalled.addListener(() => chrome.storage.local.remove('sessio
 
 // ── Import ─────────────────────────────────────────────────────────────────
 function isId(id) {
-  return (typeof id === 'string' && id !== '') || Number.isFinite(id);
+  return id !== '' && isText(id);
+}
+
+// The augments of an imported weapon, with an ID and a value that can be shown
+function readAugment(augment) {
+  if (!Array.isArray(augment)) return [];
+  return augment.filter(isRecord).map(entry => {
+    const clean = { ...entry };
+    for (const field of ['skill_id', 'show_value']) {
+      if (clean[field] != null && !isText(clean[field])) clean[field] = '';
+    }
+    return clean;
+  });
 }
 
 // The item as it will be saved, or null when it cannot be used
@@ -353,11 +376,14 @@ function readItem(item) {
     place: typeof item.place === 'string' && PLACE_RE.test(item.place) ? item.place : 'inventory',
   };
   for (const field of NUMBER_FIELDS) {
-    if (field in clean) clean[field] = Number.isFinite(Number(clean[field])) ? Number(clean[field]) : 0;
+    if (!(field in clean)) continue;
+    const n = isText(clean[field]) ? Number(clean[field]) : 0;
+    clean[field] = Number.isFinite(n) ? n : 0;
   }
   for (const field of TEXT_FIELDS) {
-    if (clean[field] !== null && typeof clean[field] === 'object') clean[field] = '';
+    if (clean[field] != null && !isText(clean[field])) clean[field] = '';
   }
+  if ('augment' in clean) clean.augment = readAugment(clean.augment);
   return clean;
 }
 
@@ -401,7 +427,7 @@ async function importRoster(lists) {
 
   Object.entries(lists).forEach(([key, list]) => {
     const items = [...(existing[key] || [])];
-    const ids   = new Set(items.map(item => String(item.instance_id)));
+    const ids   = new Set(items.map(item => item?.instance_id).filter(isId).map(String));
     const before = items.length;
     list.forEach(item => {
       if (ids.has(item.instance_id)) {

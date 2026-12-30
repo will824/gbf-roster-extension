@@ -134,3 +134,49 @@ test('export, clear and import give back the same items', async () => {
   for (const k of CATEGORIES) assert.deepStrictEqual(ext.data[k], file[k], k);
   assert.strictEqual(ext.data.weapons.filter(i => i.place === 'stash:2').length, 2);
 });
+
+test('a value that is not text or a number never stops an import', async () => {
+  const ext = createExtension();
+  const poison = { toString: 'x', valueOf: 'x' };
+
+  const answer = await send(ext, roster({ weapons: [
+    item('a', { level: poison, evolution: true, phase: [5], last_seen: {}, rarity: true, group: ['2'] }),
+    item(poison),
+    item('b', { master_id: poison }),
+    item('c'),
+  ] }));
+
+  assert.deepStrictEqual(answer, { ok: true, added: 2, existing: 0, skipped: 2, ignored: [] });
+  assert.deepStrictEqual(ext.data.weapons[0], {
+    instance_id: 'a', master_id: '10', place: 'inventory',
+    level: 0, evolution: 0, phase: 0, last_seen: 0, rarity: '', group: '',
+  });
+});
+
+test('augments keep only entries whose ID and value can be shown', async () => {
+  const ext = createExtension();
+
+  await send(ext, roster({ weapons: [
+    item('a', { augment: [
+      { skill_id: 1588, show_value: '+3', image: 'kept' },
+      { skill_id: { toString: 'x' }, show_value: ['10%'] },
+      null, 'x', [1],
+    ] }),
+    item('b', { augment: { length: { toString: 'x' } } }),
+  ] }));
+
+  assert.deepStrictEqual(ext.data.weapons[0].augment, [
+    { skill_id: 1588, show_value: '+3', image: 'kept' },
+    { skill_id: '', show_value: '' },
+  ]);
+  assert.deepStrictEqual(ext.data.weapons[1].augment, []);
+});
+
+test('a saved item with an unusable ID does not stop an import', async () => {
+  const ext = createExtension({ weapons: [{ instance_id: { toString: 'x' } }, item('mine')] });
+
+  const answer = await send(ext, roster({ weapons: [item('mine'), item('new')] }));
+
+  assert.deepStrictEqual(answer, { ok: true, added: 1, existing: 1, skipped: 0, ignored: [] });
+  assert.strictEqual(ext.data.weapons.length, 3);
+});

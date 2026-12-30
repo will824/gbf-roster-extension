@@ -308,7 +308,10 @@ async function handleItems({ category, items, place = null, pagination, filtered
   const res = await chrome.storage.local.get([category, 'scans', 'totals']);
   const now = Date.now();
 
-  const merged = upsertItems(res[category] || [], items, place, now);
+  // An import by an earlier version could save a null, or another entry that is
+  // not an item; a null would stop every later save.
+  const saved  = (res[category] || []).filter(isRecord);
+  const merged = upsertItems(saved, items, place, now);
   let list = merged.items;
   const update = {
     last_updated: now,

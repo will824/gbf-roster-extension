@@ -54,10 +54,27 @@ const DB_CACHE_KEYS = {
   summons:    'db_cache_summons',
 };
 
-function ingestDBData(key, data) {
+// Wiki values can hold HTML entities, some escaped twice. This returns the plain
+// text, which is still only ever shown as text. `<` is escaped before parsing, so
+// a tag stays readable instead of becoming an element of the (inert) document.
+function plainText(value) {
+  if (Array.isArray(value)) return value.map(plainText);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, plainText(v)]));
+  }
+  let text = String(value ?? '');
+  for (let pass = 0; pass < 3 && text.includes('&'); pass++) {
+    const html = `<!DOCTYPE html><body>${text.replace(/</g, '&lt;')}`;
+    text = new DOMParser().parseFromString(html, 'text/html').body.textContent;
+  }
+  return text;
+}
+
+function ingestDBData(key, raw) {
+  const data = plainText(raw);
   db[key] = {};
   if (Array.isArray(data)) {
-    data.forEach(row => { if (row.id) db[key][String(Number(row.id))] = row; });
+    data.forEach(row => { if (row?.id) db[key][String(Number(row.id))] = row; });
   } else {
     Object.entries(data).forEach(([id, val]) => {
       db[key][String(Number(id))] = typeof val === 'string' ? { name: val } : val;
@@ -68,7 +85,7 @@ function ingestDBData(key, data) {
   // Index each Arcarum row at its game ID too so all lookups (element, name, series) resolve.
   if (key === 'summons') {
     Object.values(db.summons).forEach(row => {
-      if (row.series === 'arcarum') {
+      if (row?.series === 'arcarum') {
         const gameId = String(Number(row.id) + 77000);
         if (!db.summons[gameId]) db.summons[gameId] = row;
       }
@@ -81,7 +98,7 @@ function ingestDBData(key, data) {
 function fillElements(key, items) {
   items.forEach(item => {
     if (!item.element) {
-      const el = (db[key][String(Number(item.master_id))]?.element || '').toLowerCase().trim();
+      const el = (dbField(key, item.master_id, 'element') || '').toLowerCase().trim();
       if (el) item.element = el;
     }
   });
@@ -170,19 +187,38 @@ function formatAge(ts) {
 
 function capitalize(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
 
+// ── DOM helper ─────────────────────────────────────────────────────────────
+// Captured, imported and wiki values go in as text, never as HTML.
+function makeEl(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
 // ── DB lookup helpers ──────────────────────────────────────────────────────
-function dbGet(type, master_id)   { return db[type][String(Number(master_id))] || db[type][String(master_id)] || null; }
-function getName(type, id)         { return dbGet(type, id)?.name    || null; }
-function getSeries(type, id)       { return dbGet(type, id)?.series  || null; }
-function getCharType(id)           { return dbGet('characters', id)?.type   || null; }
-function getCharRace(id)           { return dbGet('characters', id)?.race   || []; }
-function getCharWeapon(id)         { return dbGet('characters', id)?.weapon || []; }
-function getWeaponType(id)         { return dbGet('weapons', id)?.type      || null; }
+function dbGet(type, master_id)   { return db[type][String(Number(master_id))] || null; }
+// A wiki value as text, or null. A table from a file can hold anything.
+function dbField(type, id, field) {
+  const value = dbGet(type, id)?.[field];
+  return typeof value === 'string' && value ? value : null;
+}
+function dbList(type, id, field)  {
+  return [].concat(dbGet(type, id)?.[field] || []).filter(v => typeof v === 'string' && v);
+}
+function getName(type, id)         { return dbField(type, id, 'name'); }
+function getSeries(type, id)       { return dbField(type, id, 'series'); }
+function getCharType(id)           { return dbField('characters', id, 'type'); }
+function getCharRace(id)           { return dbList('characters', id, 'race'); }
+function getCharWeapon(id)         { return dbList('characters', id, 'weapon'); }
+function getWeaponType(id)         { return dbField('weapons', id, 'type'); }
 const RARITY_NUM_TO_LABEL = { '4': 'SSR', '3': 'SR', '2': 'R', '1': 'N' };
 function getRarity(type, id, item)  {
-  return RARITY_NUM_TO_LABEL[item?.rarity] || dbGet(type, id)?.rarity || null;
+  return RARITY_NUM_TO_LABEL[item?.rarity] || dbField(type, id, 'rarity');
 }
-function getElement(type, item)    { return item.element || dbGet(type, item.master_id)?.element?.toLowerCase() || ''; }
+function getElement(type, item)    { return item.element || dbField(type, item.master_id, 'element')?.toLowerCase() || ''; }
+// Items saved by an earlier import can have a number, or nothing, as an ID
+function idText(id)                { return String(id ?? ''); }
 
 // ── Load roster from chrome.storage.local ─────────────────────────────────
 let lastFullSyncs = { characters: 0, weapons: 0, summons: 0 };
@@ -492,8 +528,8 @@ document.getElementById('search').addEventListener('input', e => {
 // ── Dynamic filter dropdowns ───────────────────────────────────────────────
 function buildSelect(id, opts, activeVal, placeholder) {
   const sel = document.getElementById(id);
-  sel.innerHTML = `<option value="all">${placeholder}</option>` +
-    opts.map(o => `<option value="${o}"${activeVal===o?' selected':''}>${o}</option>`).join('');
+  sel.replaceChildren(new Option(placeholder, 'all'),
+    ...opts.map(o => new Option(o, o, activeVal === o, activeVal === o)));
 }
 function collectUnique(items, fn) {
   const s = new Set();
@@ -574,8 +610,8 @@ function render() {
     items = items.filter(i => {
       const name = getName(activeTab, i.master_id) || '';
       return name.toLowerCase().includes(searchQuery)
-          || i.master_id?.toLowerCase().includes(searchQuery)
-          || i.instance_id?.toLowerCase().includes(searchQuery);
+          || idText(i.master_id).toLowerCase().includes(searchQuery)
+          || idText(i.instance_id).toLowerCase().includes(searchQuery);
     });
   }
 
@@ -587,12 +623,12 @@ function render() {
   items = [...items].sort((a, b) => {
     switch (activeSort) {
       case 'name': {
-        const na = getName(activeTab, a.master_id) || a.master_id;
-        const nb = getName(activeTab, b.master_id) || b.master_id;
+        const na = getName(activeTab, a.master_id) || idText(a.master_id);
+        const nb = getName(activeTab, b.master_id) || idText(b.master_id);
         return na.localeCompare(nb);
       }
       case 'id':
-        return a.master_id.localeCompare(b.master_id);
+        return idText(a.master_id).localeCompare(idText(b.master_id));
       case 'level':
         return b.level - a.level || b.evolution - a.evolution;
       case 'stars':
@@ -605,11 +641,13 @@ function render() {
   updatePageInfo();
 
   if (!items.length) {
-    grid.innerHTML = '<div style="padding:40px;text-align:center;color:var(--text-dim);font-size:13px">No items match the current filters.</div>';
+    const none = makeEl('div', '', 'No items match the current filters.');
+    none.style.cssText = 'padding:40px;text-align:center;color:var(--text-dim);font-size:13px';
+    grid.replaceChildren(none);
     return;
   }
 
-  grid.innerHTML = '';
+  grid.replaceChildren();
   items.forEach(item => grid.appendChild(makeCard(item, activeTab)));
 }
 
@@ -645,43 +683,37 @@ function makeCard(item, type) {
 
   const info    = document.createElement('div');
   info.className = 'card-info';
-  const evoNum  = item.evolution || 0;
+  // repeat() throws on a negative count, so an odd uncap must not reach it
+  const evoNum  = Math.min(6, Math.max(0, Math.trunc(item.evolution) || 0));
   const evoClass = evoNum >= 6 ? 'evo6' : evoNum >= 5 ? 'evo5' : 'evo4';
   const evoStars = '★'.repeat(evoNum) + (evoNum < 6 ? '☆'.repeat(6 - evoNum) : '');
   const name    = getName(type, item.master_id);
   const charType = type === 'characters' ? getCharType(item.master_id) : null;
   const series  = getSeries(type, item.master_id);
 
-  info.innerHTML = `
-    ${name     ? `<div class="card-name">${name}</div>` : ''}
-    ${charType ? `<div class="card-series">${charType}</div>` : series ? `<div class="card-series">${series}</div>` : ''}
-    <div class="card-evo ${evoClass}">${evoStars}</div>
-    <div class="card-level">Lv ${item.level}${item.phase ? ' · P' + item.phase : ''}</div>
-  `;
+  if (name) info.appendChild(makeEl('div', 'card-name', name));
+  if (charType || series) info.appendChild(makeEl('div', 'card-series', charType || series));
+  info.appendChild(makeEl('div', `card-evo ${evoClass}`, evoStars));
+  info.appendChild(makeEl('div', 'card-level', `Lv ${item.level}${item.phase ? ' · P' + item.phase : ''}`));
 
-  const badges = document.createElement('div');
-  badges.className = 'card-badges';
+  const badges = makeEl('div', 'card-badges');
+  const badge  = (kind, text) => badges.appendChild(makeEl('span', `badge ${kind}`, text));
   if (type === 'characters') {
-    if (item.has_npcaugment)   badges.innerHTML += '<span class="badge ring">Ring</span>';
-    if (item.arousal_level > 1) badges.innerHTML += `<span class="badge arousal">T${item.arousal_level}</span>`;
-    if (item.is_mypage)         badges.innerHTML += '<span class="badge mypage">Party</span>';
+    if (item.has_npcaugment)    badge('ring', 'Ring');
+    if (item.arousal_level > 1) badge('arousal', `T${item.arousal_level}`);
+    if (item.is_mypage)         badge('mypage', 'Party');
   }
   if (type === 'weapons') {
-    if (item.phase > 0)           badges.innerHTML += `<span class="badge phase">P${item.phase}</span>`;
-    if (item.arousal_level > 0)   badges.innerHTML += `<span class="badge arousal">A${item.arousal_level}</span>`;
-    if (item.bonus_attack > 0)    badges.innerHTML += `<span class="badge augment">+${item.bonus_attack}ATK</span>`;
-    if (item.augment?.length > 0) badges.innerHTML += `<span class="badge augment">AUG</span>`;
+    if (item.phase > 0)           badge('phase', `P${item.phase}`);
+    if (item.arousal_level > 0)   badge('arousal', `A${item.arousal_level}`);
+    if (item.bonus_attack > 0)    badge('augment', `+${item.bonus_attack}ATK`);
+    if (item.augment?.length > 0) badge('augment', 'AUG');
   }
   if (type === 'summons') {
-    if (item.quality > 0) badges.innerHTML += `<span class="badge quality">Q${item.quality}</span>`;
-    if (item.is_mypage)   badges.innerHTML += '<span class="badge mypage">Main</span>';
+    if (item.quality > 0) badge('quality', `Q${item.quality}`);
+    if (item.is_mypage)   badge('mypage', 'Main');
   }
-  if (isStashed(item)) {
-    const badge = document.createElement('span');
-    badge.className = 'badge stash';
-    badge.textContent = 'Stash';
-    badges.appendChild(badge);
-  }
+  if (isStashed(item)) badge('stash', 'Stash');
   info.appendChild(badges);
   card.appendChild(info);
   card.addEventListener('click', () => showDetail(item, type, imgSrc));
@@ -748,33 +780,43 @@ function showDetail(item, type, imgSrc) {
     ];
   }
 
-  if (isStashed(item)) rows.push(['Stash', '']);   // value set as text below
+  if (isStashed(item)) rows.push(['Stash', stashId(placeOf(item))]);
   rows.push(['Last Synced', formatLastSeen(item.last_seen)]);
 
   const wikiSlug = type === 'summons'
-    ? (dbGet('summons', item.master_id)?.link || null)
-    : (dbGet(type, item.master_id)?._pageName || (name ? name.replace(/ /g, '_') : null));
+    ? dbField('summons', item.master_id, 'link')
+    : (dbField(type, item.master_id, '_pageName') || (name ? name.replace(/ /g, '_') : null));
   const wikiUrl  = wikiSlug ? `https://gbf.wiki/${encodeURIComponent(wikiSlug)}` : null;
 
-  document.getElementById('detail-body').innerHTML = `
-    <div class="detail-id">${type.slice(0,-1).toUpperCase()}</div>
-    ${name ? `<div class="detail-name">${name}</div>` : ''}
-    <div class="detail-element ${item.element}">${item.element || '—'}</div>
-    ${wikiUrl ? `<div class="detail-row"><span class="label">Wiki</span><span class="value"><a href="${wikiUrl}" target="_blank" rel="noopener noreferrer" class="wiki-link">Wiki Page ↗</a></span></div>` : ''}
-    ${rows.map(([l,v]) => `<div class="detail-row"><span class="label">${l}</span><span class="value">${v}</span></div>`).join('')}
-    ${type === 'weapons' && item.skill1 ? `
-      <div class="detail-row"><span class="label">Skill 1</span><span class="value" style="font-size:10px">${item.skill1}</span></div>
-      ${item.skill2 ? `<div class="detail-row"><span class="label">Skill 2</span><span class="value" style="font-size:10px">${item.skill2}</span></div>` : ''}
-      ${item.skill3 ? `<div class="detail-row"><span class="label">Skill 3</span><span class="value" style="font-size:10px">${item.skill3}</span></div>` : ''}
-    ` : ''}
-    ${type === 'weapons' && item.augment?.length ? `
-      <div class="augment-list">${item.augment.map(a => `<div>Skill ${a.skill_id} ${a.show_value}</div>`).join('')}</div>
-    ` : ''}
-  `;
+  const body = document.getElementById('detail-body');
+  body.replaceChildren(makeEl('div', 'detail-id', type.slice(0, -1).toUpperCase()));
+  if (name) body.appendChild(makeEl('div', 'detail-name', name));
+  body.appendChild(makeEl('div', `detail-element ${item.element}`, item.element || '—'));
 
-  if (isStashed(item)) {
-    const label = [...document.querySelectorAll('#detail-body .label')].find(l => l.textContent === 'Stash');
-    label.nextElementSibling.textContent = stashId(placeOf(item));
+  const addRow = (label, value) => {
+    const row = makeEl('div', 'detail-row');
+    const val = makeEl('span', 'value', value);
+    row.append(makeEl('span', 'label', label), val);
+    body.appendChild(row);
+    return val;
+  };
+  if (wikiUrl) {
+    const link = makeEl('a', 'wiki-link', 'Wiki Page ↗');
+    link.href = wikiUrl;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    addRow('Wiki').appendChild(link);
+  }
+  rows.forEach(([label, value]) => addRow(label, value));
+  if (type === 'weapons' && item.skill1) {
+    [item.skill1, item.skill2, item.skill3].forEach((skill, i) => {
+      if (skill) addRow(`Skill ${i + 1}`, skill).style.fontSize = '10px';
+    });
+  }
+  if (type === 'weapons' && Array.isArray(item.augment) && item.augment.length) {
+    const list = makeEl('div', 'augment-list');
+    item.augment.forEach(a => list.appendChild(makeEl('div', '', `Skill ${a?.skill_id} ${a?.show_value}`)));
+    body.appendChild(list);
   }
 }
 

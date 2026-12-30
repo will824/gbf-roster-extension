@@ -296,6 +296,8 @@ document.getElementById('sync-toggle-btn').addEventListener('click', async () =>
 });
 
 // ── Live updates — listen to storage changes from content script ───────────
+// Each change updates what it affects. Only roster items and scan data flash
+// LIVE; the database tables are drawn by whoever saves them.
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'session' && changes.session_added) updateSession(changes.session_added.newValue);
   if (area !== 'local') return;
@@ -303,21 +305,15 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if ('sync_enabled' in changes) {
     applySyncToggleUI(changes.sync_enabled.newValue !== false);
   }
-
-  const rosterKeys = ['characters', 'weapons', 'summons'].filter(k => changes[k]);
-  rosterKeys.forEach(k => { roster[k] = changes[k].newValue || []; });
-
-  // Enrich any newly-arrived items that have no element yet
-  rosterKeys.forEach(k => fillElements(k, roster[k]));
-
-  if (changes.scans)  scans  = changes.scans.newValue  || {};
-  if (changes.totals) totals = changes.totals.newValue || {};
   if (changes.last_error) {
     lastError = changes.last_error.newValue || null;
     updateSaveError();
   }
 
-  showContent();
+  const categories = ['characters', 'weapons', 'summons'];
+  const rosterKeys = categories.filter(k => changes[k]);
+  const scanKeys   = ['scans', 'totals', ...categories.flatMap(k => [`pagination_${k}`, `last_full_sync_${k}`])];
+  if (!rosterKeys.length && !scanKeys.some(k => changes[k])) return;
 
   // Flash live badge
   const badge = document.getElementById('live-badge');
@@ -325,20 +321,27 @@ chrome.storage.onChanged.addListener((changes, area) => {
   clearTimeout(liveTimeout);
   liveTimeout = setTimeout(() => badge.classList.remove('active'), 3000);
 
-  // Update per-category paginations
-  ['pagination_characters', 'pagination_weapons', 'pagination_summons'].forEach(k => {
-    if (changes[k]) paginations[k.replace('pagination_', '')] = changes[k].newValue || {};
+  if (changes.scans)  scans  = changes.scans.newValue  || {};
+  if (changes.totals) totals = changes.totals.newValue || {};
+  categories.forEach(k => {
+    const pages    = changes[`pagination_${k}`];
+    const fullSync = changes[`last_full_sync_${k}`];
+    if (pages)    paginations[k]   = pages.newValue    || {};
+    if (fullSync) lastFullSyncs[k] = fullSync.newValue || 0;
   });
 
-  // Update last full sync timestamps
-  ['last_full_sync_characters', 'last_full_sync_weapons', 'last_full_sync_summons'].forEach(k => {
-    if (changes[k]) lastFullSyncs[k.replace('last_full_sync_', '')] = changes[k].newValue || 0;
-  });
+  if (!rosterKeys.length) {
+    updatePageInfo();
+    return;
+  }
 
+  rosterKeys.forEach(k => {
+    roster[k] = changes[k].newValue || [];
+    fillElements(k, roster[k]);   // newly-arrived items may have no element yet
+  });
+  showContent();
   updateStats();
-
-  rebuildDynamicFilters();
-  render();
+  redraw();
 });
 
 // ── Places and scan status ─────────────────────────────────────────────────

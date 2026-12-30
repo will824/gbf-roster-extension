@@ -16,7 +16,7 @@ A Chrome Extension (Manifest V3) that passively captures your Granblue Fantasy i
 - **Scan status** — shows how many pages of a scan have been seen, and a "Last full sync" timestamp per category once a complete inventory scan has been done
 
 ### Viewer
-- **Live updates** — the viewer tab refreshes in real time as new data arrives (LIVE badge + session counter)
+- **Live updates** — the viewer tab refreshes in real time as new data arrives; the LIVE badge flashes when items or scan progress change
 - **Three tabs** — Characters, Weapons, Summons, each with their own independent filter state
 - **Header stats** — total count per category, and the items captured as new since the browser started ("This Session"; Clear resets it, imports do not count)
 
@@ -180,7 +180,7 @@ gbf-roster-extension/
 
 | Permission | Reason |
 |---|---|
-| `storage` | Persist captured roster, scan state, and DB cache locally |
+| `storage` | Persist captured roster, scan state, and DB cache locally; keep the session count until the browser closes |
 | `tabs` | Open / focus the viewer tab on icon click |
 | `game.granbluefantasy.jp` | Inject content scripts to intercept inventory API calls |
 | `gbf.wiki` | Background fetch of DB data (bypasses CORS restrictions on the viewer page) |

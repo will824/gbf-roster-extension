@@ -541,10 +541,13 @@ document.getElementById('search').addEventListener('input', e => {
 });
 
 // ── Dynamic filter dropdowns ───────────────────────────────────────────────
+// Fill a filter menu and return its value: the chosen one while that option
+// exists, else 'all', so that the menu and the filter always agree.
 function buildSelect(id, opts, activeVal, placeholder) {
   const sel = document.getElementById(id);
-  sel.replaceChildren(new Option(placeholder, 'all'),
-    ...opts.map(o => new Option(o, o, activeVal === o, activeVal === o)));
+  sel.replaceChildren(new Option(placeholder, 'all'), ...opts.map(o => new Option(o, o)));
+  sel.value = opts.includes(activeVal) ? activeVal : 'all';
+  return sel.value;
 }
 function collectUnique(items, fn) {
   const s = new Set();
@@ -562,35 +565,29 @@ function rebuildDynamicFilters() {
   document.getElementById('char-weapon-wrap').style.display = isChar ? '' : 'none';
 
   if (isChar) {
-    buildSelect('char-type-select',   collectUnique(items, i => getCharType(i.master_id)),   activeType,   'All Types');
-    buildSelect('char-race-select',   collectUnique(items, i => getCharRace(i.master_id)),   activeRace,   'All Races');
-    buildSelect('char-weapon-select', collectUnique(items, i => getCharWeapon(i.master_id)), activeWeapon, 'All Weapons');
+    activeType   = buildSelect('char-type-select',   collectUnique(items, i => getCharType(i.master_id)),   activeType,   'All Types');
+    activeRace   = buildSelect('char-race-select',   collectUnique(items, i => getCharRace(i.master_id)),   activeRace,   'All Races');
+    activeWeapon = buildSelect('char-weapon-select', collectUnique(items, i => getCharWeapon(i.master_id)), activeWeapon, 'All Weapons');
   }
 
   const typeWrap = document.getElementById('type-filter-wrap');
   typeWrap.style.display = isWeapon ? '' : 'none';
   if (isWeapon) {
     const opts = collectUnique(items, i => getWeaponType(i.image_id || i.master_id));
-    if (opts.length) buildSelect('type-select', opts, activeType, 'All Types');
-    else typeWrap.style.display = 'none';
+    activeType = buildSelect('type-select', opts, activeType, 'All Types');
+    if (!opts.length) typeWrap.style.display = 'none';
   }
 
-  const seriesOpts = collectUnique(items, i => getSeries(activeTab, i.master_id));
-  const seriesWrap = document.getElementById('series-filter-wrap');
-  if (seriesOpts.length && !isChar) {
-    seriesWrap.style.display = '';
-    buildSelect('series-select', seriesOpts, activeSeries, 'All Series');
-  } else {
-    seriesWrap.style.display = 'none';
-    activeSeries = 'all';
-  }
+  const seriesOpts = isChar ? [] : collectUnique(items, i => getSeries(activeTab, i.master_id));
+  document.getElementById('series-filter-wrap').style.display = seriesOpts.length ? '' : 'none';
+  activeSeries = buildSelect('series-select', seriesOpts, activeSeries, 'All Series');
 
   // Rarity — all tabs; read from DB label with fallback to item's own numeric rarity field
-  const rarityOrder = ['SSR', 'SR', 'R'];
+  const rarityOrder = ['SSR', 'SR', 'R', 'N'];
   const rarityOpts  = rarityOrder.filter(r =>
     items.some(i => getRarity(activeTab, i.master_id, i) === r)
   );
-  buildSelect('rarity-select', rarityOpts, activeRarity, 'All Rarities');
+  activeRarity = buildSelect('rarity-select', rarityOpts, activeRarity, 'All Rarities');
 }
 
 // ── Render ─────────────────────────────────────────────────────────────────

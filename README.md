@@ -23,7 +23,7 @@ A Chrome Extension (Manifest V3) that passively captures your Granblue Fantasy i
 ### Filters & Sorting
 - **Element pills** — Fire, Water, Earth, Wind, Light, Dark (items with unknown element pass through all filters so they are never silently hidden)
 - **Uncap (★) dropdown** — filter by 0★ through 6★
-- **Rarity dropdown** — SSR / SR / R (available on all three tabs)
+- **Rarity dropdown** — SSR / SR / R / N (available on all three tabs)
 - **Series dropdown** — weapons and summons only; populated dynamically from DB data
 - **Weapon type dropdown** — Sword, Dagger, Axe, etc. (weapons tab)
 - **Character type / race / weapon dropdowns** — three independent dropdowns for character-specific attributes (characters tab)
@@ -32,6 +32,7 @@ A Chrome Extension (Manifest V3) that passively captures your Granblue Fantasy i
 - **"Ring" pill** — show only characters who have the NPC augment (star ring) unlocked (characters tab)
 - **Sort** — by Stars (uncap, default), Level, Name, or Master ID
 - **Free-text search** — matches name, Master ID, or instance ID
+- A filter goes back to "All" when no item has its chosen value any more, for example after a clean-up
 
 ### Card View
 - **Full / Compact toggle** — switch between large cards and a dense grid

@@ -267,15 +267,14 @@ function isCount(n) {
 
 // ── Capture ────────────────────────────────────────────────────────────────
 async function handleItems({ category, items, place = null, pagination, filtered }) {
-  const res = await chrome.storage.local.get([category, 'scans', 'totals', 'session_added']);
+  const res = await chrome.storage.local.get([category, 'scans', 'totals']);
   const now = Date.now();
 
   const merged = upsertItems(res[category] || [], items, place, now);
   let list = merged.items;
   const update = {
-    last_updated:  now,
-    last_error:    null,
-    session_added: (res.session_added || 0) + merged.added,
+    last_updated: now,
+    last_error:   null,
   };
 
   // Only inventory and stash pages say anything about a whole list.
@@ -322,7 +321,19 @@ async function handleItems({ category, items, place = null, pagination, filtered
 
   update[category] = list;
   await chrome.storage.local.set(update);
+  if (merged.added) await countSession(merged.added);
 }
+
+// ── Session count ──────────────────────────────────────────────────────────
+// Items added since the browser started: session storage outlives a stop of the
+// service worker and is emptied when the browser closes.
+async function countSession(added) {
+  const { session_added = 0 } = await chrome.storage.session.get('session_added');
+  await chrome.storage.session.set({ session_added: session_added + added });
+}
+
+// Earlier versions kept the count in local storage, where it never reset
+chrome.runtime.onInstalled.addListener(() => chrome.storage.local.remove('session_added'));
 
 // ── Import ─────────────────────────────────────────────────────────────────
 function isId(id) {
@@ -424,6 +435,6 @@ async function clearStore() {
     last_full_sync_summons:      0,
     last_updated:                Date.now(),
     last_error:                  null,
-    session_added:               0,
   });
+  await chrome.storage.session.set({ session_added: 0 });
 }

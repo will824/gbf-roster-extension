@@ -18,7 +18,7 @@ A Chrome Extension (Manifest V3) that passively captures your Granblue Fantasy i
 ### Viewer
 - **Live updates** — the viewer tab refreshes in real time as new data arrives (LIVE badge + session counter)
 - **Three tabs** — Characters, Weapons, Summons, each with their own independent filter state
-- **Header stats** — total count per category and a session counter showing items added since the viewer was opened
+- **Header stats** — total count per category, and the items captured as new since the browser started ("This Session"; Clear resets it, imports do not count)
 
 ### Filters & Sorting
 - **Element pills** — Fire, Water, Earth, Wind, Light, Dark (items with unknown element pass through all filters so they are never silently hidden)

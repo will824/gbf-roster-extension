@@ -241,8 +241,9 @@ async function loadFromStorage() {
     'characters', 'weapons', 'summons',
     'pagination_characters', 'pagination_weapons', 'pagination_summons',
     'last_full_sync_characters', 'last_full_sync_weapons', 'last_full_sync_summons',
-    'scans', 'totals', 'last_error', 'session_added',
+    'scans', 'totals', 'last_error',
   ]);
+  const session = await chrome.storage.session.get('session_added');
   scans     = res.scans  || {};
   totals    = res.totals || {};
   lastError = res.last_error || null;
@@ -263,7 +264,8 @@ async function loadFromStorage() {
   };
   Object.keys(roster).forEach(k => fillElements(k, roster[k]));
   updateSaveError();
-  updateStats(res.session_added || 0);
+  updateSession(session.session_added);
+  updateStats();
   showContent();
   redraw();
 }
@@ -295,6 +297,7 @@ document.getElementById('sync-toggle-btn').addEventListener('click', async () =>
 
 // ── Live updates — listen to storage changes from content script ───────────
 chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'session' && changes.session_added) updateSession(changes.session_added.newValue);
   if (area !== 'local') return;
 
   if ('sync_enabled' in changes) {
@@ -332,9 +335,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
     if (changes[k]) lastFullSyncs[k.replace('last_full_sync_', '')] = changes[k].newValue || 0;
   });
 
-  // Update session counter
-  const sessionAdded = changes.session_added?.newValue || 0;
-  updateStats(sessionAdded);
+  updateStats();
 
   rebuildDynamicFilters();
   render();
@@ -447,16 +448,15 @@ function updateSaveError() {
     : '';
 }
 
-function updateStats(sessionAdded) {
+function updateSession(added = 0) {
+  document.getElementById('session-stat').style.display = added > 0 ? '' : 'none';
+  document.getElementById('stat-session').textContent = `+${added}`;
+}
+
+function updateStats() {
   document.getElementById('stat-chars').textContent   = roster.characters.length;
   document.getElementById('stat-weapons').textContent = roster.weapons.length;
   document.getElementById('stat-summons').textContent = roster.summons.length;
-
-  const sessionEl = document.getElementById('session-stat');
-  if (sessionAdded > 0) {
-    sessionEl.style.display = '';
-    document.getElementById('stat-session').textContent = `+${sessionAdded}`;
-  }
 
   updatePageInfo();
 }

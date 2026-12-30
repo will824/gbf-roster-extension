@@ -42,16 +42,21 @@ function fakeStorage(initial) {
       if (error) throw new Error(error);
       Object.assign(data, structuredClone(values));
     },
+    async remove(keys) {
+      await tick();
+      [].concat(keys).forEach(k => delete data[k]);
+    },
   };
   return storage;
 }
 
-// `wiki` is what every fetch answers
-function createExtension(initial = {}, { wiki = [{ id: '1' }] } = {}) {
-  const storage = fakeStorage(initial);
+// `wiki` is what every fetch answers. Passing the `storage` and `session` of an
+// earlier extension starts its service worker again on what it left behind.
+function createExtension(initial = {}, { wiki = [{ id: '1' }], storage = fakeStorage(initial), session = fakeStorage({}) } = {}) {
   const clock   = { now: 1_000_000_000 };
   const fetched = [];
   let listener;
+  let installed;
 
   class FakeDate extends Date {
     static now() { return clock.now; }
@@ -64,11 +69,12 @@ function createExtension(initial = {}, { wiki = [{ id: '1' }] } = {}) {
       return { ok: true, json: async () => structuredClone(wiki) };
     },
     chrome: {
-      storage: { local: storage },
+      storage: { local: storage, session },
       runtime: {
         id: EXT_ID,
         getURL: file => EXT_URL + file,
         onMessage: { addListener: fn => { listener = fn; } },
+        onInstalled: { addListener: fn => { installed = fn; } },
       },
       action: { onClicked: { addListener() {} } },
       tabs: {},
@@ -78,6 +84,8 @@ function createExtension(initial = {}, { wiki = [{ id: '1' }] } = {}) {
 
   return {
     storage,
+    session,
+    install: () => installed({ reason: 'update' }),
     clock,
     fetched,
     data: storage.data,

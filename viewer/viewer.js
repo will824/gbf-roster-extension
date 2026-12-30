@@ -158,8 +158,9 @@ async function syncDB(key, url, { silent = false } = {}) {
     ingestDBData(key, data);
     fillElements(key, roster[key]);
 
-    console.log(`[DB] ${key}: synced ${Object.keys(db[key]).length} entries`);
-    if (!silent) showStatus(`✅ ${capitalize(key)} DB synced — ${Object.keys(db[key]).length} entries`, 'success');
+    const loaded = `${Object.keys(db[key]).length} entries${skippedRows(result.skipped)}`;
+    console.log(`[DB] ${key}: synced ${loaded}`);
+    if (!silent) showStatus(`✅ ${capitalize(key)} DB synced — ${loaded}`, 'success');
     updateSyncPanel();
     redraw();
     return null;
@@ -199,6 +200,7 @@ function formatAge(ts) {
 }
 
 function capitalize(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+function skippedRows(n) { return n ? `, ${n} ${n === 1 ? 'row' : 'rows'} skipped` : ''; }
 
 // ── DOM helper ─────────────────────────────────────────────────────────────
 // Captured, imported and wiki values go in as text, never as HTML.
@@ -921,7 +923,7 @@ async function importDatabase(data) {
   });
   updateSyncPanel();
   redraw();
-  showStatus(`✅ Database imported — ${total} total entries loaded${note}`, refused ? 'error' : 'success', 8000);
+  showStatus(`✅ Database imported — ${total} total entries loaded${skippedRows(res.skipped)}${note}`, refused ? 'error' : 'success', 8000);
 }
 
 // Export roster

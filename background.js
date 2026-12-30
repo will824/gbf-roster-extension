@@ -150,43 +150,70 @@ async function fetchDB(url) {
   try {
     const res = await fetch(url);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-    const problem = tableProblem(data);
-    if (problem) throw new Error(`the wiki answer was refused: ${problem}`);
-    return { ok: true, data };
+    const { table, skipped, reason } = readTable(await res.json());
+    if (reason) throw new Error(`the wiki answer was refused: ${reason}`);
+    return { ok: true, data: table, skipped };
   } catch (e) {
     return { ok: false, error: e.message };
   }
 }
 
 // ── Database tables ────────────────────────────────────────────────────────
-// A table is an array of rows, or an object keyed by ID. Why one must not
-// replace the saved table, or null when it can.
-function tableProblem(data) {
-  if (!data || typeof data !== 'object') return 'it is not a table';
-  const rows = Array.isArray(data) ? data.map(row => [row?.id, row]) : Object.entries(data);
-  if (!rows.length) return 'it has no rows';
-  const usable = rows.some(([id, row]) => /^\d+$/.test(id) && Number(id) > 0 && !!row);
-  return usable ? null : 'no row has an ID';
+// A table is an array of rows, or an object keyed by ID. A row can be used
+// when its ID is a positive whole number.
+function isRowId(id) {
+  return isText(id) && /^\d+$/.test(String(id).trim()) && Number(id) > 0;
+}
+
+// The fields of a row that hold text, a number, a list of those, or nothing
+function cleanRow(row) {
+  return Object.fromEntries(Object.entries(row).flatMap(([field, value]) => {
+    if (Array.isArray(value)) return [[field, value.filter(isText)]];
+    return value === null || isText(value) ? [[field, value]] : [];
+  }));
+}
+
+// The table as it will be saved, without the rows that cannot be used, and how
+// many those were; or why it must not replace the saved one.
+function readTable(data) {
+  if (!data || typeof data !== 'object') return { reason: 'it is not a table' };
+  const keyed = !Array.isArray(data);
+  const rows  = keyed ? Object.entries(data) : data.map(row => [row?.id, row]);
+  if (!rows.length) return { reason: 'it has no rows' };
+
+  // In an object a row can also be just the name
+  const usable = rows.filter(([id, row]) => isRowId(id) && (isRecord(row) || (keyed && typeof row === 'string')));
+  if (!usable.length) return { reason: 'no row has an ID' };
+
+  const clean = row => typeof row === 'string' ? row : cleanRow(row);
+  return {
+    table: keyed
+      ? Object.fromEntries(usable.map(([id, row]) => [id, clean(row)]))
+      : usable.map(([, row]) => clean(row)),
+    skipped: rows.length - usable.length,
+  };
 }
 
 // Save the usable tables of a database file. A table the file does not have,
 // or one that is refused, leaves the saved table as it is.
 async function importDatabase(data) {
-  const exported = data?.exported_at ? new Date(data.exported_at).getTime() : NaN;
+  const date     = data?.exported_at;
+  const exported = date && isText(date) ? new Date(date).getTime() : NaN;
   const syncedAt = Number.isFinite(exported) ? exported : Date.now();
   const update   = {};
   const saved    = [];
   const refused  = [];
+  let skipped = 0;
 
-  for (const table of CATEGORIES) {
-    if (data?.[table] === undefined) continue;
-    const reason = tableProblem(data[table]);
-    if (reason) {
-      refused.push({ table, reason });
+  for (const name of CATEGORIES) {
+    if (data?.[name] === undefined) continue;
+    const read = readTable(data[name]);
+    if (read.reason) {
+      refused.push({ table: name, reason: read.reason });
     } else {
-      saved.push(table);
-      update[`db_cache_${table}`] = { data: data[table], synced_at: syncedAt };
+      saved.push(name);
+      skipped += read.skipped;
+      update[`db_cache_${name}`] = { data: read.table, synced_at: syncedAt };
     }
   }
   if (!saved.length) return { ok: false, refused, error: 'nothing usable in this file' };
@@ -196,7 +223,7 @@ async function importDatabase(data) {
   } catch (e) {
     return { ok: false, refused, error: `could not save: ${e.message}` };
   }
-  return { ok: true, saved, refused };
+  return { ok: true, saved, refused, skipped };
 }
 
 // ── Places and scans ───────────────────────────────────────────────────────

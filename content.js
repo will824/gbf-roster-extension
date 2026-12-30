@@ -52,20 +52,34 @@
     return null;
   }
 
+  // The route of a request whose response is worth reading, else null. Decided
+  // from the address, so that no other response is copied or parsed.
+  function captureRoute(url) {
+    return syncEnabled ? routeFor(url) : null;
+  }
+
   // ── XHR Intercept ───────────────────────────────────────────────────────────
   const OrigXHR = window.XMLHttpRequest;
   function PatchedXHR() {
     const xhr = new OrigXHR();
     let url = '';
+    let listening = false;
     const origOpen = xhr.open.bind(xhr);
     const origSend = xhr.send.bind(xhr);
     xhr.open = (m, u, ...a) => { url = u; return origOpen(m, u, ...a); };
+    function onStateChange() {
+      if (xhr.readyState !== 4 || xhr.status !== 200) return;
+      try {
+        const route = captureRoute(url);
+        if (route) handleResponse(route, xhr.responseText);
+      } catch (_) {}
+    }
     xhr.send = (...a) => {
-      xhr.addEventListener('readystatechange', () => {
-        if (xhr.readyState === 4 && xhr.status === 200) {
-          try { handleResponse(url, xhr.responseText); } catch (_) {}
-        }
-      });
+      // Once per object: a reused XHR would otherwise gather one per request
+      if (!listening) {
+        listening = true;
+        xhr.addEventListener('readystatechange', onStateChange);
+      }
       return origSend(...a);
     };
     return xhr;
@@ -78,15 +92,17 @@
   const origFetch = window.fetch.bind(window);
   window.fetch = async (input, init) => {
     const res = await origFetch(input, init);
-    const url = input?.url || String(input);
-    res.clone().text().then(t => { try { handleResponse(url, t); } catch (_) {} });
+    // The page gets its response whatever happens here
+    try {
+      const route = captureRoute(input?.url || String(input));
+      if (route) res.clone().text().then(t => handleResponse(route, t)).catch(() => {});
+    } catch (_) {}
     return res;
   };
 
   // ── Router ──────────────────────────────────────────────────────────────────
-  function handleResponse(url, text) {
-    const route = routeFor(url);
-    if (!route || !text || text[0] !== '{') return;
+  function handleResponse(route, text) {
+    if (!text || text[0] !== '{') return;
     const data = JSON.parse(text);
     if (!Array.isArray(data.list)) return;
 

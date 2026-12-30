@@ -171,4 +171,4 @@ function createPage(extension) {
   };
 }
 
-module.exports = { createExtension, createPage, GAME_SENDER, VIEWER_SENDER, EXT_ID };
+module.exports = { load, createExtension, createPage, GAME_SENDER, VIEWER_SENDER, EXT_ID };

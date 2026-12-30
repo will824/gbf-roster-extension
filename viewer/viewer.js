@@ -306,10 +306,15 @@ function scanStatus(category, place) {
   if (scan && Date.now() - scan.start > SCAN_TTL_MS) {
     text = '⚠ Scan expired — open page 1 to start again';
   } else if (scan?.last > 0) {
-    const seen = scan.pages.filter(p => p >= 1 && p <= scan.last).length;
-    text = seen < scan.last
-      ? `⚠ ${seen} of ${scan.last} pages — scroll to load remaining`
-      : `⚠ ${seen} of ${scan.last} pages, but only ${scan.ids.length} of ${scan.count} items — open page 1 to scan again`;
+    const seen  = scan.pages.filter(p => Number.isInteger(p) && p >= 1 && p <= scan.last).length;
+    const pages = `⚠ ${seen} of ${scan.last} pages`;
+    if (seen < scan.last) {
+      text = `${pages} — scroll to load remaining`;
+    } else if (scan.count == null) {
+      text = `${pages}, but the game gave no item total — open page 1 to scan again`;
+    } else {
+      text = `${pages}, but only ${scan.ids.length} of ${scan.count} items — open page 1 to scan again`;
+    }
   }
   return { text, state: 'incomplete' };
 }

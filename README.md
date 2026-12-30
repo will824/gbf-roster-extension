@@ -12,7 +12,8 @@ A Chrome Extension (Manifest V3) that passively captures your Granblue Fantasy i
 - **Passive capture** — no manual steps; data arrives automatically as you scroll through inventory pages in the game
 - **XHR + Fetch interception** — works regardless of which network path the game uses
 - **Sync toggle** — pause and resume capture at any time from the viewer header without reloading
-- **Scan completeness indicator** — tracks which page you are on out of the total, warns if your last scan was filtered, and shows a "Last full sync" timestamp per category once a complete scan has been done
+- **Stashes** — weapons and summons in a stash are kept alongside your inventory, labelled, and scanned separately
+- **Scan status** — shows how many pages of a scan have been seen, and a "Last full sync" timestamp per category once a complete inventory scan has been done
 
 ### Viewer
 - **Live updates** — the viewer tab refreshes in real time as new data arrives (LIVE badge + session counter)
@@ -27,13 +28,14 @@ A Chrome Extension (Manifest V3) that passively captures your Granblue Fantasy i
 - **Weapon type dropdown** — Sword, Dagger, Axe, etc. (weapons tab)
 - **Character type / race / weapon dropdowns** — three independent dropdowns for character-specific attributes (characters tab)
 - **"In Use" pill** — show only items currently equipped in a party
+- **"Hide Stash" pill** — hide weapons and summons that are in a stash (weapons and summons tabs)
 - **"Ring" pill** — show only characters who have the NPC augment (star ring) unlocked (characters tab)
 - **Sort** — by Stars (uncap, default), Level, Name, or Master ID
 - **Free-text search** — matches name, Master ID, or instance ID
 
 ### Card View
 - **Full / Compact toggle** — switch between large cards and a dense grid
-- **Badges** — Ring, Ascension tier (Tx), Party, Phase (Px), Arousal level (Ax), Augment bonus, Quality (Qx), and more shown directly on cards
+- **Badges** — Ring, Ascension tier (Tx), Party, Phase (Px), Arousal level (Ax), Augment bonus, Quality (Qx), Stash, and more shown directly on cards
 - **Element-coloured borders** — cards are visually colour-coded by element
 
 ### Detail Panel
@@ -42,6 +44,7 @@ A Chrome Extension (Manifest V3) that passively captures your Granblue Fantasy i
 - **Characters**: element, uncap, level, type, race, weapon proficiency, arousal level, ring status, party status, instance ID, last synced
 - **Weapons**: element, uncap, level, phase, skill level, series, type, arousal (level / max / form), bonus ATK/HP, skill names, augment list, in-use status, instance ID, last synced
 - **Summons**: element, uncap, level, phase, quality, series, main/sub status, premium flag, in-use status, instance ID, last synced
+- **Weapons and summons in a stash** also show the stash's number
 
 ### Database Enrichment
 - Pulls names, element, series, type, race, weapon proficiency, rarity, and wiki page name from the [gbf.wiki](https://gbf.wiki) Cargo API
@@ -51,11 +54,11 @@ A Chrome Extension (Manifest V3) that passively captures your Granblue Fantasy i
 - Arcarum summons are indexed at their in-game ID (wiki ID + 77 000) so lookups resolve correctly
 
 ### Import / Export
-- **Export roster** — downloads `gbf_roster_YYYY-MM-DD.json` with all captured items
-- **Import roster** — merges a previously exported JSON into current data (deduplicates by instance ID)
+- **Export roster** — downloads `gbf_roster_YYYY-MM-DD.json` with all captured items, their element and where they are kept
+- **Import roster** — adds the items of a previously exported JSON whose instance ID you do not have yet; a file with an item without an ID is rejected
 - **Export DB** — bundles all three DB tables into a single file for offline or shared use
 - **Import DB** — load a previously exported DB bundle (detected automatically from the same Import button)
-- **Clear** — wipes all storage (roster + pagination + sync state + session counter) via a single button
+- **Clear** — wipes the roster, scan state and session counter via a single button
 
 ---
 
@@ -75,23 +78,49 @@ This extension is not on the Chrome Web Store. Install it as an unpacked extensi
 
 1. Open [Granblue Fantasy](https://game.granbluefantasy.jp) in Chrome
 2. Click the GBF Roster icon to open the viewer tab (keep it open in a second tab)
-3. Navigate to your **Characters**, **Weapons**, or **Summons** inventory in the game and scroll through all pages — data is captured automatically
-4. Use the filters, dropdowns, and search bar in the viewer to explore your roster
+3. Navigate to your **Characters**, **Weapons**, or **Summons** inventory in the game, start at page 1 and go through all pages — data is captured automatically
+4. Open your weapon and summon stashes too, if you use them
+5. Use the filters, dropdowns, and search bar in the viewer to explore your roster
 
-> **Tip:** Browse each inventory category without any in-game filters active so the extension can detect a complete scan. If you see "Last scan was filtered" in the header, browse the category again with "All" selected in the game.
+> **Tip:** Browse without any in-game filter active. Filtered pages add and update items but do not count towards a scan.
 
 ---
 
-## Scan Completeness
+## Scans, stashes and used-up items
 
-The section header shows a scan status message for each category:
+Browsing the game adds and updates items at any time. **Removing** an item takes a complete scan, because the game only says what is on the page you are looking at.
+
+**A scan** covers one category in one place: your inventory, or one stash.
+
+- Opening page 1 of an unfiltered list starts a scan. The other pages may follow in any order.
+- It is complete once every page has been seen and at least as many different items as the game says the list holds.
+- It is dropped, and nothing is removed, if the number of items, the number of pages or the sort order changes, or if it takes more than 60 minutes. Open page 1 to start again.
+
+**Used-up items** (sold, reduced, used as material) stay in the viewer until the next complete scan of the place they were in. When more items are saved for a place than the game says it holds, the viewer shows `N saved items may no longer exist - scan all pages to clean up`.
+
+**Stashes**
+
+- An inventory scan never removes an item the viewer knows is in a stash. A scan of one stash removes items from that stash only.
+- Moving an item moves it in the viewer the next time you see it in its new place. If you complete an inventory scan before opening the stash you moved it to, it disappears until you open that stash.
+- If you empty a stash, open it: its items are removed. An empty inventory list never removes anything.
+
+Party and weapon enhancement material screens add and update your items without moving or removing them. Other lists, such as support summons, are ignored.
+
+Items saved by version 1.1.0 have no place and count as inventory items. If some of them are in a stash, open the stash before you complete an inventory scan; otherwise they are removed and come back when you next open it.
+
+The viewer shows the status of each scan:
 
 | Status | Meaning |
 |---|---|
-| `✓ All captured — scroll again for new items` | You have scrolled through all pages with no filter active |
-| `⚠ Page X / Y — scroll to load remaining` | More pages exist that have not been captured yet |
-| `⚠ Last scan was filtered — browse all items for full status` | The last captured page used an in-game filter; totals may be incomplete |
-| `Last full sync: <date>` | Timestamp of the most recent complete unfiltered scan |
+| `✓ All captured — scroll again for new items` | The last scan of this place is complete |
+| `⚠ X of Y pages — scroll to load remaining` | More pages have to be seen |
+| `⚠ N of N pages, but only X of Y items — open page 1 to scan again` | The list shifted while you browsed it |
+| `⚠ Scan expired — open page 1 to start again` | The scan was not finished within 60 minutes |
+| `⚠ No scan in progress — open page 1 and go through every page` | Nothing is being scanned, for example because the list changed during a scan |
+| `The last page captured was filtered — it does not count towards a scan` | Turn the in-game filter off to scan |
+| `Last full sync: <date>` | Timestamp of the most recent complete inventory scan |
+
+If saving fails, the viewer shows the error until the next successful save.
 
 ---
 
@@ -112,13 +141,14 @@ Use **Export DB** to bundle all three tables and **Import** to restore them late
 ```
 gbf-roster-extension/
 ├── manifest.json      — MV3 manifest (version 1.0.3)
-├── background.js      — Service worker: viewer tab, storage merge/clear, DB fetch relay
+├── background.js      — Service worker: viewer tab, only writer of the roster, scans, DB fetch relay
 ├── content.js         — MAIN world: XHR + fetch intercept, item parsers, filter detection
-├── bridge.js          — ISOLATED world: relays postMessage → chrome.runtime.sendMessage
+├── bridge.js          — ISOLATED world: relays captures → chrome.runtime.sendMessage
 ├── viewer/
 │   ├── viewer.html    — Viewer tab UI
 │   ├── viewer.js      — Filters, rendering, DB loading, import/export, detail panel
 │   └── viewer.css     — Dark GBF-themed styles
+├── tests/             — run with `node --test tests/` (no dependencies)
 └── icons/
     └── icon16/48/128.png
 ```
@@ -129,7 +159,7 @@ gbf-roster-extension/
 
 | Permission | Reason |
 |---|---|
-| `storage` | Persist captured roster, pagination state, and DB cache locally |
+| `storage` | Persist captured roster, scan state, and DB cache locally |
 | `tabs` | Open / focus the viewer tab on icon click |
 | `game.granbluefantasy.jp` | Inject content scripts to intercept inventory API calls |
 | `gbf.wiki` | Background fetch of DB data (bypasses CORS restrictions on the viewer page) |

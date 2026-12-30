@@ -52,6 +52,22 @@ function isRowId(id) {
   return isText(id) && /^\d+$/.test(String(id).trim()) && Number(id) > 0;
 }
 
+// The page works on a copy of the saved items that holds plain values only; what
+// is saved is not changed. An entry that is not an item is left out.
+function readItems(list) {
+  const shown = value => isText(value) ? value : '';
+  return (Array.isArray(list) ? list : []).filter(isRecord).map(item => {
+    const plain = Object.entries(item).filter(([, v]) => v === null || typeof v !== 'object');
+    const copy  = { level: 0, evolution: 0, ...Object.fromEntries(plain) };
+    if (Array.isArray(item.augment)) {
+      copy.augment = item.augment.filter(isRecord)
+        .map(a => ({ skill_id: shown(a.skill_id), show_value: shown(a.show_value) }));
+    }
+    if (typeof copy.place !== 'string') delete copy.place;
+    return copy;
+  });
+}
+
 // ── Asset CDN ──────────────────────────────────────────────────────────────
 const CDN = 'https://prd-game-a-granbluefantasy.akamaized.net/assets/img/sp/assets';
 const charImg   = (id, tier) => `${CDN}/npc/m/${id}${tier===81?'_81':tier>=4?'_04':tier>=3?'_03':'_01'}.jpg`;
@@ -278,9 +294,9 @@ async function loadFromStorage() {
     summons:    res.last_full_sync_summons    || 0,
   };
   roster = {
-    characters: res.characters || [],
-    weapons:    res.weapons    || [],
-    summons:    res.summons    || [],
+    characters: readItems(res.characters),
+    weapons:    readItems(res.weapons),
+    summons:    readItems(res.summons),
   };
   paginations = {
     characters: res.pagination_characters || {},
@@ -361,7 +377,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
   }
 
   rosterKeys.forEach(k => {
-    roster[k] = changes[k].newValue || [];
+    roster[k] = readItems(changes[k].newValue);
     fillElements(k, roster[k]);   // newly-arrived items may have no element yet
   });
   showContent();

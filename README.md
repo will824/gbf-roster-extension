@@ -58,7 +58,7 @@ A Chrome Extension (Manifest V3) that passively captures your Granblue Fantasy i
 ### Import / Export
 - **Export roster** — downloads `gbf_roster_YYYY-MM-DD.json` with all captured items, their element and where they are kept
 - **Import roster** — adds the items of an exported JSON whose instance ID you do not have yet (see [Importing](#importing))
-- **Export DB** — bundles all three DB tables into a single file for offline or shared use
+- **Export DB** — bundles the DB tables you have into a single file for offline or shared use
 - **Import DB** — load a previously exported DB bundle (detected automatically from the same Import button)
 - **Clear** — wipes the roster, scan state and session counter via a single button
 

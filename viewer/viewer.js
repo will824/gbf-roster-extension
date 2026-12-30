@@ -993,8 +993,11 @@ document.getElementById('export-db-btn').addEventListener('click', async () => {
   const cacheKeys = Object.values(DB_CACHE_KEYS);
   const cached    = await chrome.storage.local.get(cacheKeys);
 
-  const hasAny = Object.values(DB_CACHE_KEYS).some(k => cached[k]?.data);
-  if (!hasAny) {
+  // A table never synced is left out: an import would report an empty one as refused
+  const tables = Object.entries(DB_CACHE_KEYS)
+    .map(([key, cacheKey]) => [key, cached[cacheKey]?.data])
+    .filter(([, data]) => data && Object.keys(data).length);
+  if (!tables.length) {
     showStatus('❌ No database loaded — sync at least one DB first', 'error');
     return;
   }
@@ -1002,10 +1005,8 @@ document.getElementById('export-db-btn').addEventListener('click', async () => {
   const payload = {
     type:        'gbf_database',
     exported_at: new Date().toISOString(),
+    ...Object.fromEntries(tables),
   };
-  Object.entries(DB_CACHE_KEYS).forEach(([key, cacheKey]) => {
-    payload[key] = cached[cacheKey]?.data || {};
-  });
 
   downloadJSON(payload, `gbf_database_${new Date().toISOString().slice(0,10)}.json`);
   showStatus('✅ Database exported', 'success');

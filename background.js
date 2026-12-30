@@ -18,6 +18,18 @@ const CATEGORIES  = ['characters', 'weapons', 'summons'];
 const PLACE_RE    = /^(inventory|stash:[\w-]+)$/;
 const SCAN_TTL_MS = 60 * 60 * 1000;
 
+// Fields of an imported item that must be numbers, and fields shown as text
+const NUMBER_FIELDS = [
+  'level', 'evolution', 'phase', 'quality', 'max_evo', 'release_max_evo',
+  'arousal_level', 'arousal_max_level', 'arousal_form', 'arousal_battles_needed',
+  'bonus_attack', 'bonus_hp', 'max_bullets', 'art_tier', 'style_variant',
+  'active_style', 'last_seen',
+];
+const TEXT_FIELDS = [
+  'element', 'rarity', 'skill_level', 'skill1', 'skill2', 'skill3', 'image_id',
+  'image_id_2', 'group', 'sold_price', 'archaic', 'lb_class', 'arousal_form_name',
+];
+
 // ── Icon click → open or focus viewer tab ──────────────────────────────────
 chrome.action.onClicked.addListener(async () => {
   const tabs = await chrome.tabs.query({ url: VIEWER_URL });
@@ -55,9 +67,14 @@ async function handleMessage(msg, sender) {
 
     case 'GBF_IMPORT': {
       if (!isFromViewer(sender)) return refused;
-      const { lists, error } = readImport(msg.data);
+      const { lists, skipped, ignored, error } = readImport(msg.data);
       if (error) return { ok: false, error };
-      return { ok: true, added: await enqueue(() => importRoster(lists)) };
+      try {
+        const counts = await enqueue(() => importRoster(lists));
+        return { ok: true, ...counts, skipped, ignored };
+      } catch (e) {
+        return { ok: false, error: `could not save: ${e.message}` };
+      }
     }
 
     // Viewer requests a DB fetch — background has no CORS restrictions
@@ -261,52 +278,88 @@ async function handleItems({ category, items, place = null, pagination, filtered
 }
 
 // ── Import ─────────────────────────────────────────────────────────────────
-function hasId(item) {
-  const id = item?.instance_id;
+function isId(id) {
   return (typeof id === 'string' && id !== '') || Number.isFinite(id);
 }
 
-// Check an imported roster file. Returns the lists to merge, or why not.
-function readImport(data) {
-  if (!data || typeof data !== 'object' || Array.isArray(data)) return { error: 'not a roster file' };
-  const lists = {};
+// The item as it will be saved, or null when it cannot be used
+function readItem(item) {
+  if (!item || !isId(item.instance_id) || !isId(item.master_id)) return null;
 
-  for (const key of CATEGORIES) {
-    const list = data[key];
-    if (list === undefined) continue;
-    if (!Array.isArray(list)) return { error: `"${key}" is not a list` };
-    if (!list.every(hasId))   return { error: `an item in "${key}" has no ID` };
-
-    lists[key] = list.map(item => ({
-      ...item,
-      instance_id: String(item.instance_id),
-      place: typeof item.place === 'string' && PLACE_RE.test(item.place) ? item.place : 'inventory',
-    }));
+  const clean = {
+    level: 0,
+    evolution: 0,
+    ...item,
+    instance_id: String(item.instance_id),
+    master_id:   String(item.master_id),
+    place: typeof item.place === 'string' && PLACE_RE.test(item.place) ? item.place : 'inventory',
+  };
+  for (const field of NUMBER_FIELDS) {
+    if (field in clean) clean[field] = Number.isFinite(Number(clean[field])) ? Number(clean[field]) : 0;
   }
-
-  return { lists };
+  for (const field of TEXT_FIELDS) {
+    if (clean[field] !== null && typeof clean[field] === 'object') clean[field] = '';
+  }
+  return clean;
 }
 
-// Add the imported items whose ID is not there yet. Returns how many.
+// Check an imported roster file item by item. Returns the usable items of each
+// list, how many were skipped and which lists were not lists, or why nothing
+// can be used. Files from before the `type` field need one roster list.
+function readImport(data) {
+  const notRoster = { error: 'this is not a GBF Roster file' };
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return notRoster;
+  if (data.type !== undefined ? data.type !== 'gbf_roster' : !CATEGORIES.some(key => Array.isArray(data[key]))) {
+    return notRoster;
+  }
+
+  const lists   = {};
+  const ignored = [];
+  let skipped = 0;
+  let usable  = 0;
+
+  for (const key of CATEGORIES) {
+    if (data[key] === undefined) continue;
+    if (!Array.isArray(data[key])) {
+      ignored.push(key);
+      continue;
+    }
+    lists[key] = data[key].map(readItem).filter(Boolean);
+    skipped += data[key].length - lists[key].length;
+    usable  += lists[key].length;
+  }
+
+  if (!usable) return { error: `nothing usable in this file${skipped ? ` (${skipped} items skipped)` : ''}` };
+  return { lists, skipped, ignored };
+}
+
+// Add the imported items whose ID is not there yet. Items already saved stay as
+// they are.
 async function importRoster(lists) {
   const existing = await chrome.storage.local.get(CATEGORIES);
-  const update   = { last_updated: Date.now(), last_error: null };
+  const update   = {};
   let added = 0;
+  let known = 0;
 
   Object.entries(lists).forEach(([key, list]) => {
     const items = [...(existing[key] || [])];
-    const ids   = new Set(items.map(item => item.instance_id));
+    const ids   = new Set(items.map(item => String(item.instance_id)));
+    const before = items.length;
     list.forEach(item => {
-      if (ids.has(item.instance_id)) return;
+      if (ids.has(item.instance_id)) {
+        known++;
+        return;
+      }
       ids.add(item.instance_id);
       items.push(item);
-      added++;
     });
+    if (items.length === before) return;
+    added += items.length - before;
     update[key] = items;
   });
 
-  await chrome.storage.local.set(update);
-  return added;
+  if (added) await chrome.storage.local.set({ ...update, last_updated: Date.now(), last_error: null });
+  return { added, existing: known };
 }
 
 async function clearStore() {

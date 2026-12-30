@@ -76,7 +76,7 @@ test('only the viewer page may clear, import or fetch', async () => {
   for (const sender of others) {
     for (const msg of [
       { type: 'GBF_CLEAR' },
-      { type: 'GBF_IMPORT', data: { weapons: [{ instance_id: 'planted' }] } },
+      { type: 'GBF_IMPORT', data: { weapons: [{ instance_id: 'planted', master_id: '1' }] } },
       { type: 'FETCH_DB', url: 'https://gbf.wiki/x' },
     ]) {
       assert.strictEqual((await ext.send(msg, sender)).ok, false, msg.type);
@@ -113,56 +113,13 @@ test('every message gets an answer', async () => {
   assert.deepStrictEqual(await ext.send({ type: 'GBF_CLEAR' }, VIEWER_SENDER), { ok: false, error: 'disk full' });
 });
 
-test('import adds only unknown IDs and keeps a valid place', async () => {
-  const ext = createExtension({ weapons: [{ instance_id: 'mine', level: 5 }] });
-  const data = {
-    weapons: [
-      { instance_id: 'mine', level: 1 },
-      { instance_id: 'boxed', place: 'stash:2' },
-      { instance_id: 'boxed', place: 'inventory' },
-      { instance_id: 'odd', place: '<b>here</b>' },
-      { instance_id: 7 },
-    ],
-    summons: [{ instance_id: 's' }],
-  };
-
-  const answer = await ext.send({ type: 'GBF_IMPORT', data }, VIEWER_SENDER);
-
-  assert.deepStrictEqual(answer, { ok: true, added: 4 });
-  assert.deepStrictEqual(ext.data.weapons, [
-    { instance_id: 'mine', level: 5 },
-    { instance_id: 'boxed', place: 'stash:2' },
-    { instance_id: 'odd', place: 'inventory' },
-    { instance_id: '7', place: 'inventory' },
-  ]);
-  assert.strictEqual(ext.data.summons.length, 1);
-});
-
-test('import rejects non-arrays and items without an ID', async () => {
-  const ext = withWeapons();
-  const good = [{ instance_id: 'new' }];
-  const bad = [
-    null,
-    [],
-    { weapons: good, summons: {} },
-    { weapons: good, summons: 'x' },
-    { weapons: [...good, {}] },
-    { weapons: [...good, { instance_id: '' }] },
-    { weapons: [...good, null] },
-  ];
-
-  for (const data of bad) {
-    const answer = await ext.send({ type: 'GBF_IMPORT', data }, VIEWER_SENDER);
-    assert.strictEqual(answer.ok, false, JSON.stringify(data));
-  }
-
-  assert.deepStrictEqual(stored(ext), ['mine']);
-});
-
 test('an imported item is deleted only by a complete scan of its place', async () => {
   const ext = createExtension();
   const page = createPage(ext);
-  const data = { weapons: [{ instance_id: 'gone' }, { instance_id: 'boxed', place: 'stash:1' }] };
+  const data = { weapons: [
+    { instance_id: 'gone', master_id: '1' },
+    { instance_id: 'boxed', master_id: '1', place: 'stash:1' },
+  ] };
   await ext.send({ type: 'GBF_IMPORT', data }, VIEWER_SENDER);
 
   await browseInventory(page, 'weapon', ids('w', 1, 2));

@@ -850,22 +850,23 @@ document.getElementById('import-input').addEventListener('change', async e => {
   let data;
   try {
     data = JSON.parse(await file.text());
-    if (data.type === 'gbf_database') {
-      await importDatabase(data);
-      return;
-    }
   } catch (err) {
-    showStatus('❌ Invalid JSON file', 'error');
+    showStatus(`❌ Import failed: ${err.name === 'SyntaxError' ? 'the file is not valid JSON' : 'the file could not be read'}`, 'error', 8000);
     return;
   }
-  await importRoster(data);
+  if (data?.type === 'gbf_database') await importDatabase(data);
+  else await importRoster(data);
 });
 
 // background.js does the merge, so an import cannot overwrite a capture
 async function importRoster(data) {
   const res = await askBackground({ type: 'GBF_IMPORT', data });
-  if (res.ok) showStatus(`✅ Roster imported — ${res.added} new items added`, 'success');
-  else        showStatus(`❌ Import failed: ${res.error}`, 'error');
+  if (!res.ok) {
+    showStatus(`❌ Import failed: ${res.error}`, 'error', 8000);
+    return;
+  }
+  const ignored = res.ignored.map(key => ` — "${key}" is not a list and was ignored`).join('');
+  showStatus(`✅ Roster imported — ${res.added} added, ${res.existing} already there, ${res.skipped} skipped${ignored}`, 'success', 8000);
 }
 
 // Send a message to background.js; a missing answer counts as a failure

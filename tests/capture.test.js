@@ -63,7 +63,7 @@ test('a failed save does not block the pages queued behind it', async () => {
 test('an import and captures at the same time keep everything', async () => {
   const { ext, page } = setup();
   const all = ids('w', 1, 60);                     // only 2 of 3 pages: no complete scan
-  const data = { weapons: [{ instance_id: 'imported' }] };
+  const data = { weapons: [{ instance_id: 'imported', master_id: '1' }] };
 
   await Promise.all([
     page.browse(inventoryPath('weapon', 1), listPage('weapon', all, 1)),

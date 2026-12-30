@@ -492,7 +492,7 @@ function updateSaveError() {
   const bar = document.getElementById('save-error');
   bar.classList.toggle('hidden', !lastError);
   bar.textContent = lastError
-    ? `⚠ Last save failed (${formatLastSeen(lastError.at)}): ${lastError.message} — browse that page again to retry`
+    ? `⚠ Last save failed (${formatLastSeen(lastError.at)}): ${lastError.message} — browse that page again, or repeat the import, to retry`
     : '';
 }
 

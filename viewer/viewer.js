@@ -734,7 +734,16 @@ function makeCard(item, type) {
 
 // ── Detail panel ───────────────────────────────────────────────────────────
 function showDetail(item, type, imgSrc) {
-  document.getElementById('detail-img').src = imgSrc;
+  // An image that fails to load gives way to the name, as on the cards
+  const img  = document.getElementById('detail-img');
+  const wrap = img.parentElement;
+  wrap.querySelector('.card-img-fallback')?.remove();
+  img.style.display = '';
+  img.onerror = () => {
+    img.style.display = 'none';
+    wrap.prepend(makeEl('div', 'card-img-fallback', getName(type, item.master_id) || item.master_id));
+  };
+  img.src = imgSrc;
   document.getElementById('detail-panel').classList.add('open');
   document.getElementById('detail-overlay').classList.add('open');
 
@@ -834,6 +843,7 @@ function showDetail(item, type, imgSrc) {
 
 document.getElementById('detail-close').addEventListener('click', closeDetail);
 document.getElementById('detail-overlay').addEventListener('click', closeDetail);
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDetail(); });
 function closeDetail() {
   document.getElementById('detail-panel').classList.remove('open');
   document.getElementById('detail-overlay').classList.remove('open');

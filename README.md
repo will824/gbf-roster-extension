@@ -40,7 +40,7 @@ A Chrome Extension (Manifest V3) that passively captures your Granblue Fantasy i
 - **Element-coloured borders** — cards are visually colour-coded by element
 
 ### Detail Panel
-- Click any card to open a slide-in panel with the item's artwork and a full stat table
+- Click any card to open a slide-in panel with the item's artwork (its name, if the image cannot load) and a full stat table; `Esc` closes it
 - **Wiki Page link** — opens the gbf.wiki article for that item directly
 - **Characters**: element, uncap, level, type, race, weapon proficiency, arousal level, ring status, party status, instance ID, last synced
 - **Weapons**: element, uncap, level, phase, skill level, series, type, arousal (level / max / form), bonus ATK/HP, skill names, augment list, in-use status, instance ID, last synced

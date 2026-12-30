@@ -104,30 +104,40 @@ function fillElements(key, items) {
   });
 }
 
-// Load all DBs — from cache first, network only if cache is empty
+// Redraw what depends on the roster or the DB
+function redraw() {
+  rebuildDynamicFilters();
+  render();
+}
+
+// Load all DBs — from cache first, network only for tables not in the cache.
+// The roster is already on screen, and each table is drawn as soon as it lands.
 async function loadDB() {
-  const cacheKeys = Object.values(DB_CACHE_KEYS);
-  const cached    = await chrome.storage.local.get(cacheKeys);
+  const cached  = await chrome.storage.local.get(Object.values(DB_CACHE_KEYS));
+  const missing = [];
 
-  await Promise.all(Object.entries(DB_URLS).map(async ([key, url]) => {
-    const cacheKey   = DB_CACHE_KEYS[key];
-    const cacheEntry = cached[cacheKey];
-
-    if (cacheEntry?.data && Object.keys(cacheEntry.data).length > 0) {
-      // Cache hit — load from storage
-      ingestDBData(key, cacheEntry.data);
+  Object.entries(DB_CACHE_KEYS).forEach(([key, cacheKey]) => {
+    const entry = cached[cacheKey];
+    if (entry?.data && Object.keys(entry.data).length > 0) {
+      ingestDBData(key, entry.data);
       fillElements(key, roster[key]);
-      console.log(`[DB] ${key}: loaded ${Object.keys(db[key]).length} entries from cache (synced ${formatAge(cacheEntry.synced_at)} ago)`);
+      console.log(`[DB] ${key}: loaded ${Object.keys(db[key]).length} entries from cache (synced ${formatAge(entry.synced_at)} ago)`);
     } else {
-      // Cache miss — fetch from network
-      await syncDB(key, url, { silent: true });
+      missing.push(key);
     }
-  }));
-
+  });
+  redraw();
   updateSyncPanel();
+
+  const errors = await Promise.all(missing.map(key => syncDB(key, DB_URLS[key], { silent: true })));
+  const failed = missing.filter((_, i) => errors[i]);
+  if (failed.length) {
+    showStatus(`❌ Could not download the ${failed.join(', ')} database: ${errors.find(Boolean)} — click Sync to try again`, 'error', 15000);
+  }
 }
 
 // Fetch a single DB via background service worker (bypasses CORS) and cache it
+// Returns why it failed, or null. `silent` leaves the message to the caller.
 async function syncDB(key, url, { silent = false } = {}) {
   const btn = document.getElementById(`sync-btn-${key}`);
   if (btn) { btn.disabled = true; btn.textContent = 'Syncing…'; }
@@ -149,16 +159,15 @@ async function syncDB(key, url, { silent = false } = {}) {
     fillElements(key, roster[key]);
 
     console.log(`[DB] ${key}: synced ${Object.keys(db[key]).length} entries`);
-    if (!silent) {
-      showStatus(`✅ ${capitalize(key)} DB synced — ${Object.keys(db[key]).length} entries`, 'success');
-      updateSyncPanel();
-      rebuildDynamicFilters();
-      render();
-    }
+    if (!silent) showStatus(`✅ ${capitalize(key)} DB synced — ${Object.keys(db[key]).length} entries`, 'success');
+    updateSyncPanel();
+    redraw();
+    return null;
   } catch (e) {
     console.warn(`[DB] Failed to sync ${key}:`, e.message);
     const kept = Object.keys(db[key]).length ? ' — the saved table was kept' : '';
     if (!silent) showStatus(`❌ Failed to sync ${key} DB: ${e.message}${kept}`, 'error', 8000);
+    return e.message;
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = 'Sync'; }
   }
@@ -255,11 +264,15 @@ async function loadFromStorage() {
   Object.keys(roster).forEach(k => fillElements(k, roster[k]));
   updateSaveError();
   updateStats(res.session_added || 0);
+  showContent();
+  redraw();
+}
+
+// The roster, or the empty state while there is none
+function showContent() {
   const hasData = roster.characters.length || roster.weapons.length || roster.summons.length;
   document.getElementById('empty-state').style.display = hasData ? 'none' : '';
   document.getElementById('content').style.display     = hasData ? ''     : 'none';
-  rebuildDynamicFilters();
-  render();
 }
 
 // ── Sync toggle ───────────────────────────────────────────────────────────
@@ -301,9 +314,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
     updateSaveError();
   }
 
-  const hasData = roster.characters.length || roster.weapons.length || roster.summons.length;
-  document.getElementById('empty-state').style.display = hasData ? 'none' : '';
-  document.getElementById('content').style.display     = hasData ? ''     : 'none';
+  showContent();
 
   // Flash live badge
   const badge = document.getElementById('live-badge');
@@ -899,8 +910,7 @@ async function importDatabase(data) {
     total += Object.keys(db[key]).length;
   });
   updateSyncPanel();
-  rebuildDynamicFilters();
-  render();
+  redraw();
   showStatus(`✅ Database imported — ${total} total entries loaded${note}`, refused ? 'error' : 'success', 8000);
 }
 
@@ -973,9 +983,10 @@ function groupName(g) {
 }
 
 // ── Boot ───────────────────────────────────────────────────────────────────
+// The saved roster first: a first DB download can take long, or fail.
 (async () => {
-  await loadDB();
   await loadFromStorage();
   const syncRes = await chrome.storage.local.get('sync_enabled');
   applySyncToggleUI(syncRes.sync_enabled !== false);
+  await loadDB();
 })();

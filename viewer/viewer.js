@@ -27,6 +27,12 @@ let activeRarity = 'all';
 let activeSort   = 'stars';   // 'stars' | 'level' | 'name' | 'id'
 let searchQuery  = '';
 let liveTimeout  = null;
+let searchTimeout = null;
+let redrawTimeout = null;
+let redrawDeadline = 0;
+const SEARCH_DELAY_MS = 150;    // after the last keystroke
+const REDRAW_PAUSE_MS = 200;    // updates closer than this share one redraw
+const REDRAW_LIMIT_MS = 1500;   // but none waits much longer than this
 
 // Format a last-seen timestamp for the detail panel
 function formatLastSeen(ts) {
@@ -147,8 +153,20 @@ function fillElements(key, items) {
 
 // Redraw what depends on the roster or the DB
 function redraw() {
+  clearTimeout(redrawTimeout);
+  redrawTimeout = null;
   rebuildDynamicFilters();
   render();
+}
+
+// Redraw once a burst of updates pauses. Near the deadline the timer is no longer
+// restarted, so a steady stream cannot put the redraw off for ever. A timer and
+// not requestAnimationFrame, which stops while the tab is in the background.
+function scheduleRedraw() {
+  if (redrawTimeout === null) redrawDeadline = Date.now() + REDRAW_LIMIT_MS;
+  else if (Date.now() + REDRAW_PAUSE_MS > redrawDeadline) return;
+  clearTimeout(redrawTimeout);
+  redrawTimeout = setTimeout(redraw, REDRAW_PAUSE_MS);
 }
 
 // Load all DBs — from cache first, network only for tables not in the cache.
@@ -167,7 +185,7 @@ async function loadDB() {
       missing.push(key);
     }
   });
-  redraw();
+  if (!missing.includes(activeTab)) redraw();
   updateSyncPanel();
 
   const errors = await Promise.all(missing.map(key => syncDB(key, DB_URLS[key], { silent: true })));
@@ -203,7 +221,7 @@ async function syncDB(key, url, { silent = false } = {}) {
     console.log(`[DB] ${key}: synced ${loaded}`);
     if (!silent) showStatus(`✅ ${capitalize(key)} DB synced — ${loaded}`, 'success');
     updateSyncPanel();
-    redraw();
+    if (key === activeTab) redraw();
     return null;
   } catch (e) {
     console.warn(`[DB] Failed to sync ${key}:`, e.message);
@@ -375,18 +393,18 @@ chrome.storage.onChanged.addListener((changes, area) => {
     if (fullSync) lastFullSyncs[k] = fullSync.newValue || 0;
   });
 
-  if (!rosterKeys.length) {
-    updatePageInfo();
-    return;
-  }
-
   rosterKeys.forEach(k => {
     roster[k] = readItems(changes[k].newValue);
     fillElements(k, roster[k]);   // newly-arrived items may have no element yet
   });
-  showContent();
-  updateStats();
-  redraw();
+  if (rosterKeys.length) {
+    showContent();
+    updateStats();
+  } else {
+    updatePageInfo();
+  }
+  // The list shows one category only; a change to another one leaves it as it is
+  if (rosterKeys.includes(activeTab)) scheduleRedraw();
 });
 
 // ── Places and scan status ─────────────────────────────────────────────────
@@ -524,9 +542,7 @@ document.querySelectorAll('.tab').forEach(btn => {
     document.getElementById('ring-filter').style.display = activeTab === 'characters' ? '' : 'none';
     document.getElementById('stash-filter').style.display = activeTab === 'characters' ? 'none' : '';
     document.getElementById('sort-select').value = 'stars';
-    rebuildDynamicFilters();
-    render();
-    updatePageInfo();
+    redraw();
   });
 });
 
@@ -585,7 +601,8 @@ document.getElementById('size-compact').addEventListener('click', () => {
 // ── Search ─────────────────────────────────────────────────────────────────
 document.getElementById('search').addEventListener('input', e => {
   searchQuery = e.target.value.trim().toLowerCase();
-  render();
+  clearTimeout(searchTimeout);
+  searchTimeout = setTimeout(render, SEARCH_DELAY_MS);
 });
 
 // ── Dynamic filter dropdowns ───────────────────────────────────────────────
@@ -640,6 +657,7 @@ function rebuildDynamicFilters() {
 
 // ── Render ─────────────────────────────────────────────────────────────────
 function render() {
+  clearTimeout(searchTimeout);   // this draw already uses what was typed
   const grid       = document.getElementById('grid');
   const countLabel = document.getElementById('count-label');
   document.getElementById('section-label').textContent = activeTab.charAt(0).toUpperCase() + activeTab.slice(1);
@@ -971,7 +989,7 @@ async function importDatabase(data) {
     total += Object.keys(db[key]).length;
   });
   updateSyncPanel();
-  redraw();
+  if (res.saved.includes(activeTab)) redraw();
   showStatus(`✅ Database imported — ${total} total entries loaded${skippedRows(res.skipped)}${note}`, refused ? 'error' : 'success', 8000);
 }
 

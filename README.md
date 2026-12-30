@@ -11,13 +11,14 @@ A Chrome Extension (Manifest V3) that passively captures your Granblue Fantasy i
 ### Capture
 - **Passive capture** — no manual steps; data arrives automatically as you scroll through inventory pages in the game
 - **XHR + Fetch interception** — works regardless of which network path the game uses
+- **Only item lists are read** — inventory, stash, party and weapon enhancement material pages; other game responses are left alone
 - **Sync toggle** — pause and resume capture at any time from the viewer header without reloading
 - **Stashes** — weapons and summons in a stash are kept alongside your inventory, labelled, and scanned separately
 - **Scan status** — shows how many pages of a scan have been seen, and a "Last full sync" timestamp per category once a complete inventory scan has been done
 
 ### Viewer
 - **Live updates** — the viewer tab refreshes in real time as new data arrives; the LIVE badge flashes when items or scan progress change
-- **Three tabs** — Characters, Weapons, Summons, each with their own independent filter state
+- **Three tabs** — Characters, Weapons, Summons, each with its own filters; switching tabs resets the filters and the sort order, while the search text and card size stay
 - **Header stats** — total count per category, and the items captured as new since the browser started ("This Session"; Clear resets it, imports do not count)
 
 ### Filters & Sorting
@@ -36,14 +37,15 @@ A Chrome Extension (Manifest V3) that passively captures your Granblue Fantasy i
 
 ### Card View
 - **Full / Compact toggle** — switch between large cards and a dense grid
-- **Badges** — Ring, Ascension tier (Tx), Party, Phase (Px), Arousal level (Ax), Augment bonus, Quality (Qx), Stash, and more shown directly on cards
+- **Badges** — Ring, arousal tier of characters (Tx), Party / Main, Phase (Px), Arousal level of weapons (Ax), Augment bonus, Quality (Qx) and Stash, shown directly on cards
+- **Images load as you scroll**, so a large list does not request them all at once
 - **Element-coloured borders** — cards are visually colour-coded by element
 
 ### Detail Panel
 - Click any card to open a slide-in panel with the item's artwork (its name, if the image cannot load) and a full stat table; `Esc` closes it
 - **Wiki Page link** — opens the gbf.wiki article for that item directly
-- **Characters**: element, uncap, level, type, race, weapon proficiency, arousal level, ring status, party status, instance ID, last synced
-- **Weapons**: element, uncap, level, phase, skill level, series, type, arousal (level / max / form), bonus ATK/HP, skill names, augment list, in-use status, instance ID, last synced
+- **Characters**: element, uncap, level, type, race, weapon proficiency, arousal level, ring status, in-use status, instance ID, last synced
+- **Weapons**: element, uncap, level, phase, skill level, series, type, arousal (level / max / form), bonus ATK/HP, skill icon names, augment list, in-use status, instance ID, last synced
 - **Summons**: element, uncap, level, phase, quality, series, main/sub status, premium flag, in-use status, instance ID, last synced
 - **Weapons and summons in a stash** also show the stash's number
 
@@ -51,7 +53,7 @@ A Chrome Extension (Manifest V3) that passively captures your Granblue Fantasy i
 - Imported, captured and wiki values are always shown as plain text; HTML entities in wiki names are decoded
 - Pulls names, element, series, type, race, weapon proficiency, rarity, and wiki page name from the [gbf.wiki](https://gbf.wiki) Cargo API
 - Per-table sync buttons with entry count and "last synced X ago" timestamps
-- Cached in `chrome.storage.local` — only re-fetches when you click Sync
+- Cached in `chrome.storage.local` — a table is downloaded when you open the viewer without it, and again only when you click Sync
 - Automatically enriches element on newly captured items using cached DB data
 - Arcarum summons are indexed at their in-game ID (wiki ID + 77 000) so lookups resolve correctly
 
@@ -66,13 +68,19 @@ A Chrome Extension (Manifest V3) that passively captures your Granblue Fantasy i
 
 ## Installation
 
-This extension is not on the Chrome Web Store. Install it as an unpacked extension:
+### From the Chrome Web Store
+
+Install [GBF Roster](https://chromewebstore.google.com/detail/gbf-roster/ipabklkeidnhlijekjnokacjnomjjdpn). The GBF Roster icon will appear in your toolbar.
+
+### Unpacked, for development
 
 1. Download or clone this repository
 2. Open Chrome and go to `chrome://extensions`
 3. Enable **Developer mode** (toggle in the top-right)
 4. Click **Load unpacked** and select the project folder (the one containing `manifest.json`)
 5. The GBF Roster icon will appear in your toolbar
+
+Either way, reload a game tab that was already open when you installed or updated the extension.
 
 ---
 
@@ -148,12 +156,12 @@ When an import fails, the message says why:
 ## Database Sync
 
 1. Open the viewer tab
-2. In the **Database** panel below the header, click **Sync** next to each category
+2. Tables you do not have yet are downloaded by themselves; in the **Database** panel below the header, click **Sync** to fetch one again
 3. The panel shows entry counts and how long ago each table was last synced
 
 The DB is required for names, elements, and most filter dropdowns to work. It only needs to be re-synced when you want fresh wiki data. If gbf.wiki answers with no usable rows, the saved table is kept and the viewer says so.
 
-Use **Export DB** to bundle all three tables and **Import** to restore them later.
+Use **Export DB** to bundle the tables you have and **Import** to restore them later.
 
 ---
 
@@ -161,18 +169,23 @@ Use **Export DB** to bundle all three tables and **Import** to restore them late
 
 ```
 gbf-roster-extension/
-├── manifest.json      — MV3 manifest (version 1.0.3)
+├── manifest.json      — MV3 manifest (version 1.2.0)
 ├── background.js      — Service worker: viewer tab, only writer of the roster, scans, DB fetch relay and table checks
 ├── content.js         — MAIN world: XHR + fetch intercept, item parsers, filter detection
 ├── bridge.js          — ISOLATED world: relays captures → chrome.runtime.sendMessage
 ├── viewer/
 │   ├── viewer.html    — Viewer tab UI
 │   ├── viewer.js      — Filters, rendering, DB loading, import/export, detail panel
-│   └── viewer.css     — Dark GBF-themed styles
-├── tests/             — run with `node --test tests/` (no dependencies)
-└── icons/
-    └── icon16/48/128.png
+│   ├── viewer.css     — Dark GBF-themed styles
+│   └── fonts/         — Cinzel and Rajdhani (WOFF2) with their OFL licences
+├── icons/
+│   └── icon16/48/128.png
+└── tests/             — Automated tests, not part of the extension
 ```
+
+## Tests
+
+With Node.js installed, run `node --test tests/` in the project folder. There is nothing else to install.
 
 ---
 
@@ -189,7 +202,16 @@ gbf-roster-extension/
 
 ## Privacy
 
-All data is stored **locally** in your browser's extension storage (`chrome.storage.local`). Nothing is sent to any external server. The only outbound requests are the optional DB syncs to gbf.wiki, which are read-only and fetch publicly available game data.
+Your roster and the database are stored **locally** in your browser's extension storage (`chrome.storage.local`; the session count in `chrome.storage.session`). Your roster is never uploaded.
+
+The extension contacts two servers, both to read from them:
+
+| Server | When | What for |
+|---|---|---|
+| `gbf.wiki` | When you open the viewer without one of the database tables, and when you click Sync | Downloading publicly available game data |
+| The game's image server, `prd-game-a-granbluefantasy.akamaized.net` | When the viewer shows items | Item images. Each image address holds the item's ID, so the server sees which images you load |
+
+Nothing else is contacted: the fonts are part of the extension. A link you click, such as a **Wiki Page**, opens that site as usual.
 
 ---
 

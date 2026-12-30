@@ -4,7 +4,8 @@
 //   2. Be the only writer of the roster: captures, imports and clears go
 //      through one queue
 //   3. Track scans, and delete items only after a complete one
-//   4. Fetch the gbf.wiki DB for the viewer
+//   4. Fetch the gbf.wiki DB for the viewer, and refuse tables that would
+//      empty the saved one
 //
 // Rule for everything here: keeping a stale item is acceptable, deleting an
 // owned item is not.
@@ -77,6 +78,10 @@ async function handleMessage(msg, sender) {
       }
     }
 
+    case 'GBF_IMPORT_DB':
+      if (!isFromViewer(sender)) return refused;
+      return importDatabase(msg.data);
+
     // Viewer requests a DB fetch — background has no CORS restrictions
     case 'FETCH_DB':
       if (!isFromViewer(sender) || originOf(msg.url) !== WIKI_ORIGIN) return refused;
@@ -135,10 +140,52 @@ async function fetchDB(url) {
     const res = await fetch(url);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
+    const problem = tableProblem(data);
+    if (problem) throw new Error(`the wiki answer was refused: ${problem}`);
     return { ok: true, data };
   } catch (e) {
     return { ok: false, error: e.message };
   }
+}
+
+// ── Database tables ────────────────────────────────────────────────────────
+// A table is an array of rows, or an object keyed by ID. Why one must not
+// replace the saved table, or null when it can.
+function tableProblem(data) {
+  if (!data || typeof data !== 'object') return 'it is not a table';
+  const rows = Array.isArray(data) ? data.map(row => [row?.id, row]) : Object.entries(data);
+  if (!rows.length) return 'it has no rows';
+  const usable = rows.some(([id, row]) => /^\d+$/.test(id) && Number(id) > 0 && !!row);
+  return usable ? null : 'no row has an ID';
+}
+
+// Save the usable tables of a database file. A table the file does not have,
+// or one that is refused, leaves the saved table as it is.
+async function importDatabase(data) {
+  const exported = data?.exported_at ? new Date(data.exported_at).getTime() : NaN;
+  const syncedAt = Number.isFinite(exported) ? exported : Date.now();
+  const update   = {};
+  const saved    = [];
+  const refused  = [];
+
+  for (const table of CATEGORIES) {
+    if (data?.[table] === undefined) continue;
+    const reason = tableProblem(data[table]);
+    if (reason) {
+      refused.push({ table, reason });
+    } else {
+      saved.push(table);
+      update[`db_cache_${table}`] = { data: data[table], synced_at: syncedAt };
+    }
+  }
+  if (!saved.length) return { ok: false, refused, error: 'nothing usable in this file' };
+
+  try {
+    await chrome.storage.local.set(update);
+  } catch (e) {
+    return { ok: false, refused, error: `could not save: ${e.message}` };
+  }
+  return { ok: true, saved, refused };
 }
 
 // ── Places and scans ───────────────────────────────────────────────────────

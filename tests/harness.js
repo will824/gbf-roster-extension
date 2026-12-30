@@ -46,7 +46,8 @@ function fakeStorage(initial) {
   return storage;
 }
 
-function createExtension(initial = {}) {
+// `wiki` is what every fetch answers
+function createExtension(initial = {}, { wiki = [{ id: '1' }] } = {}) {
   const storage = fakeStorage(initial);
   const clock   = { now: 1_000_000_000 };
   const fetched = [];
@@ -60,7 +61,7 @@ function createExtension(initial = {}) {
     Date: FakeDate,
     fetch: async url => {
       fetched.push(url);
-      return { ok: true, json: async () => [{ id: '1' }] };
+      return { ok: true, json: async () => structuredClone(wiki) };
     },
     chrome: {
       storage: { local: storage },

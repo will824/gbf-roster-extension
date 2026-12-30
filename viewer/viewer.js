@@ -134,16 +134,19 @@ async function syncDB(key, url, { silent = false } = {}) {
 
   try {
     // Ask background.js to do the fetch — it has no CORS restrictions
-    const result = await chrome.runtime.sendMessage({ type: 'FETCH_DB', url });
+    const result = await askBackground({ type: 'FETCH_DB', url });
     if (!result.ok) throw new Error(result.error);
 
     const data = result.data;
+    try {
+      await chrome.storage.local.set({
+        [DB_CACHE_KEYS[key]]: { data, synced_at: Date.now() },
+      });
+    } catch (e) {
+      throw new Error(`could not save: ${e.message}`);
+    }
     ingestDBData(key, data);
     fillElements(key, roster[key]);
-
-    await chrome.storage.local.set({
-      [DB_CACHE_KEYS[key]]: { data, synced_at: Date.now() },
-    });
 
     console.log(`[DB] ${key}: synced ${Object.keys(db[key]).length} entries`);
     if (!silent) {
@@ -154,7 +157,8 @@ async function syncDB(key, url, { silent = false } = {}) {
     }
   } catch (e) {
     console.warn(`[DB] Failed to sync ${key}:`, e.message);
-    if (!silent) showStatus(`❌ Failed to sync ${key} DB: ${e.message}`, 'error');
+    const kept = Object.keys(db[key]).length ? ' — the saved table was kept' : '';
+    if (!silent) showStatus(`❌ Failed to sync ${key} DB: ${e.message}${kept}`, 'error', 8000);
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = 'Sync'; }
   }
@@ -878,25 +882,26 @@ async function askBackground(msg) {
   }
 }
 
+// background.js checks and saves the tables; only the saved ones are loaded here
 async function importDatabase(data) {
-  const keys   = ['characters', 'weapons', 'summons'];
-  const update = {};
-  let total    = 0;
+  const res     = await askBackground({ type: 'GBF_IMPORT_DB', data });
+  const refused = (res.refused || []).map(r => `${r.table} (${r.reason})`).join(', ');
+  const note    = refused ? ` — refused, saved table kept: ${refused}` : '';
+  if (!res.ok) {
+    showStatus(`❌ Database import failed: ${res.error}${note}`, 'error', 8000);
+    return;
+  }
 
-  keys.forEach(key => {
-    if (!data[key] || typeof data[key] !== 'object') return;
-    update[DB_CACHE_KEYS[key]] = { data: data[key], synced_at: data.exported_at ? new Date(data.exported_at).getTime() : Date.now() };
+  let total = 0;
+  res.saved.forEach(key => {
     ingestDBData(key, data[key]);
+    fillElements(key, roster[key]);
     total += Object.keys(db[key]).length;
   });
-
-  keys.forEach(k => fillElements(k, roster[k]));
-
-  await chrome.storage.local.set(update);
   updateSyncPanel();
   rebuildDynamicFilters();
   render();
-  showStatus(`✅ Database imported — ${total} total entries loaded`, 'success');
+  showStatus(`✅ Database imported — ${total} total entries loaded${note}`, refused ? 'error' : 'success', 8000);
 }
 
 // Export roster

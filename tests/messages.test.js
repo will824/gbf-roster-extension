@@ -19,7 +19,7 @@ test('the bridge relays captures only', async () => {
   const ext = withWeapons();
   const page = createPage(ext);
 
-  for (const type of ['GBF_CLEAR', 'GBF_IMPORT', 'FETCH_DB']) {
+  for (const type of ['GBF_CLEAR', 'GBF_IMPORT', 'GBF_IMPORT_DB', 'FETCH_DB']) {
     page.window.postMessage({ __gbfRoster: true, type, url: 'https://gbf.wiki/' });
   }
 
@@ -77,6 +77,7 @@ test('only the viewer page may clear, import or fetch', async () => {
     for (const msg of [
       { type: 'GBF_CLEAR' },
       { type: 'GBF_IMPORT', data: { weapons: [{ instance_id: 'planted', master_id: '1' }] } },
+      { type: 'GBF_IMPORT_DB', data: { weapons: [{ id: '1' }] } },
       { type: 'FETCH_DB', url: 'https://gbf.wiki/x' },
     ]) {
       assert.strictEqual((await ext.send(msg, sender)).ok, false, msg.type);

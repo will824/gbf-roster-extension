@@ -13,18 +13,6 @@
     syncEnabled = event.data.syncEnabled !== false;
   });
 
-  // ── Element maps ────────────────────────────────────────────────────────────
-  const ELEMENT_FROM_FILTER = {
-    '100000': 'fire',  '010000': 'water', '001000': 'earth',
-    '000100': 'wind',  '000010': 'light', '000001': 'dark',
-    '10000':  'fire',  '01000':  'water', '00100':  'earth',
-    '00010':  'wind',  '00001':  'dark',
-  };
-  const ELEMENT_FROM_DIGIT = {
-    '1': 'fire', '2': 'water', '3': 'earth',
-    '4': 'wind', '5': 'light', '6': 'dark',
-  };
-
   // ── Lists the game serves ───────────────────────────────────────────────────
   const CATEGORY = { npc: 'characters', npcs: 'characters', weapon: 'weapons', summon: 'summons' };
 
@@ -107,7 +95,7 @@
     if (!Array.isArray(data.list)) return;
 
     const { category, place } = route;
-    const items = PARSERS[category](data.list, elementFromOptions(data.options));
+    const items = PARSERS[category](data.list);
 
     if (place === null) {
       if (items.length) sendItems({ category, items, place });
@@ -153,12 +141,6 @@
     return n === 0 ? asked : n;
   }
 
-  // filter["6"] is the 6-element bitmask; filter["5"] is the rarity bitmask.
-  function elementFromOptions(options) {
-    if (!options?.filter) return '';
-    return ELEMENT_FROM_FILTER[options.filter['6']] || '';
-  }
-
   // Returns true if a meaningful in-game filter is active.
   //
   // options.filter: object of bitmask strings keyed by index.
@@ -177,7 +159,7 @@
   }
 
   // ── Character Parser ─────────────────────────────────────────────────────────
-  function parseCharacters(list, el) {
+  function parseCharacters(list) {
     const out = [];
     list.forEach(c => {
       const iid = String(c.param?.id || '');
@@ -215,7 +197,7 @@
   }
 
   // ── Weapon Parser ────────────────────────────────────────────────────────────
-  function parseWeapons(list, el) {
+  function parseWeapons(list) {
     const out = [];
     list.forEach(w => {
       const iid = String(w.param?.id || '');
@@ -269,7 +251,7 @@
   }
 
   // ── Summon Parser ────────────────────────────────────────────────────────────
-  function parseSummons(list, el) {
+  function parseSummons(list) {
     const out = [];
     list.forEach(s => {
       const iid = String(s.param?.id || '');

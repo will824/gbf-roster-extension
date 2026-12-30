@@ -25,6 +25,32 @@
     '4': 'wind', '5': 'light', '6': 'dark',
   };
 
+  // ── Lists the game serves ───────────────────────────────────────────────────
+  const CATEGORY = { npc: 'characters', npcs: 'characters', weapon: 'weapons', summon: 'summons' };
+
+  // Which capture a request path is, or null to ignore it. `place` is where the
+  // listed items are kept; null means the page shows owned items without saying
+  // where, so it can only add and update. Anything not listed here (support
+  // summons, party candidates, unknown paths) may show items the player does not
+  // own.
+  function routeFor(url) {
+    const path = new URL(url, window.location.href).pathname;
+    let m;
+    if ((m = path.match(/^\/(npc|weapon|summon)\/list\/(\d+)\/?$/))) {
+      return { category: CATEGORY[m[1]], place: 'inventory', page: Number(m[2]) };
+    }
+    if ((m = path.match(/^\/(weapon|summon)\/container_list\/(\d+)\/([\w-]+)\/?$/))) {
+      return { category: CATEGORY[m[1]], place: `stash:${m[3]}`, page: Number(m[2]) };
+    }
+    if ((m = path.match(/^\/party\/(npcs|weapon|summon)(\/|$)/))) {
+      return { category: CATEGORY[m[1]], place: null };
+    }
+    if (/^\/weapon\/enhancement_materials(\/|$)/.test(path)) {
+      return { category: 'weapons', place: null };
+    }
+    return null;
+  }
+
   // ── XHR Intercept ───────────────────────────────────────────────────────────
   const OrigXHR = window.XMLHttpRequest;
   function PatchedXHR() {
@@ -51,50 +77,58 @@
   const origFetch = window.fetch.bind(window);
   window.fetch = async (input, init) => {
     const res = await origFetch(input, init);
-    const url = typeof input === 'string' ? input : input?.url || '';
+    const url = input?.url || String(input);
     res.clone().text().then(t => { try { handleResponse(url, t); } catch (_) {} });
     return res;
   };
 
   // ── Router ──────────────────────────────────────────────────────────────────
   function handleResponse(url, text) {
-    if (!text || text[0] !== '{') return;
+    const route = routeFor(url);
+    if (!route || !text || text[0] !== '{') return;
     const data = JSON.parse(text);
-    if (!Array.isArray(data.list) || data.list.length === 0) return;
+    if (!Array.isArray(data.list)) return;
 
-    const el   = elementFromOptions(data.options);
-    const type = data.options?.tpl_type || '';
+    const { category, place } = route;
+    const items = PARSERS[category](data.list, elementFromOptions(data.options));
+
+    if (place === null) {
+      if (items.length) sendItems({ category, items, place });
+      return;
+    }
 
     const pagination = {
-      current: data.current || 0,
-      last:    data.last    || 0,
-      total:   data.count   || 0,
-      type,
+      current: Number(data.current) || route.page,
+      last:    Number(data.last)    || 0,
+      count:   toCount(data.count),
+      sort:    JSON.stringify([data.options?.sort ?? null, data.options?.sort_type ?? null]),
     };
+    // Without options there is no telling whether the list is filtered.
+    const filtered = !data.options || isFilterActive(data.options);
 
-    const filtered = isFilterActive(data.options);
+    // An empty list matters only when the game says the whole list is empty.
+    const saysEmpty = data.list.length === 0 && !filtered && pagination.count === 0;
+    if (!items.length && !saysEmpty) return;
 
-    if      (type === 'npc'    || url.includes('npc'))    sendItems('characters', parseCharacters(data.list, el), pagination, filtered);
-    else if (type === 'weapon' || url.includes('weapon')) sendItems('weapons',    parseWeapons(data.list, el),    pagination, filtered);
-    else if (type === 'summon' || url.includes('summon')) sendItems('summons',    parseSummons(data.list, el),    pagination, filtered);
-    else {
-      const img = String(data.list[0].param?.image_id || data.list[0].master?.id || '');
-      if      (img.startsWith('304')) sendItems('characters', parseCharacters(data.list, el), pagination, filtered);
-      else if (img.startsWith('104')) sendItems('weapons',    parseWeapons(data.list, el),    pagination, filtered);
-      else if (img.startsWith('204')) sendItems('summons',    parseSummons(data.list, el),    pagination, filtered);
-    }
+    sendItems({ category, items, place, pagination, filtered });
   }
 
-  function sendItems(category, items, pagination, filtered) {
-    if (!items.length) return;
+  function sendItems(capture) {
     if (!syncEnabled) return;  // paused by user
     // Post to window so the isolated-world bridge.js can relay to background.js.
     // chrome.runtime.sendMessage is not reliably available in MAIN world content scripts.
-    window.postMessage({ __gbfRoster: true, type: 'GBF_ITEMS', category, items, pagination, filtered: !!filtered }, '*');
+    window.postMessage({ __gbfRoster: true, type: 'GBF_ITEMS', ...capture }, '*');
   }
 
   // ── Helpers ─────────────────────────────────────────────────────────────────
-  // filter["6"] is the reliable 6-element bitmask; filter["5"] is a default constant.
+  // Number of items in the whole list, or null when the response does not say.
+  function toCount(value) {
+    if (value === null || value === undefined || value === '') return null;
+    const n = Number(value);
+    return Number.isInteger(n) && n >= 0 ? n : null;
+  }
+
+  // filter["6"] is the 6-element bitmask; filter["5"] is the rarity bitmask.
   function elementFromOptions(options) {
     if (!options?.filter) return '';
     return ELEMENT_FROM_FILTER[options.filter['6']] || '';
@@ -240,6 +274,8 @@
     });
     return out;
   }
+
+  const PARSERS = { characters: parseCharacters, weapons: parseWeapons, summons: parseSummons };
 
   console.log('[GBF Roster] Content script active ✅');
 })();

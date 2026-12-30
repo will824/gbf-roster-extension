@@ -728,6 +728,7 @@ function makeCard(item, type) {
 
   const img = document.createElement('img');
   img.className = 'card-img';
+  img.loading = 'lazy';   // before src, or the request has already started
   img.src = imgSrc;
   img.alt = getName(type, item.master_id) || item.master_id;
   img.onerror = function () {

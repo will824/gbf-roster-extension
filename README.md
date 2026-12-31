@@ -92,7 +92,7 @@ Install [GBF Roster](https://chromewebstore.google.com/detail/gbf-roster/ipabklk
 4. Click **Load unpacked** and select the project folder (the one containing `manifest.json`)
 5. The GBF Roster icon will appear in your toolbar
 
-Either way, reload a game tab that was already open when you installed or updated the extension.
+Either way, reload a game tab that was already open when you installed or updated the extension: until then, nothing is captured from it.
 
 ---
 
@@ -115,10 +115,12 @@ Browsing the game adds and updates items. A complete scan can remove stale items
 
 A scan covers one category in one place. For weapons and summons, the inventory, each stash, and each crate tab are scanned separately.
 
-- Opening page 1 of an unfiltered list starts a scan. The other pages may follow in any order.
-- It is complete once every page has been seen and at least as many different items as the game says the list holds.
-- It is dropped, and nothing is removed, if the number of items, the number of pages or the sort order changes, if the game does not give them as numbers, or if it takes more than 60 minutes. Open page 1 to start again.
-- One limit: if one item leaves the list and another arrives while you are scanning, the total stays the same, and an item that shifts onto a page you have already seen can be removed. It comes back when you view its page again.
+- Opening page 1 of an unfiltered list starts a scan. The other pages may follow in any order, and a page may be loaded again.
+- It is complete once every page has been seen, no item was on two pages, and the number of items is exactly what the game says the list holds.
+- It is dropped, and nothing is removed, when the list changes on the way: another number of items or pages, another sort order, a page that comes back with other items, an item that turns up on a second page, or a crate pick-up that changes the list. Open page 1 to start again.
+- Each page counts for 60 minutes.
+- An answer of the game that contradicts itself or holds rows the extension cannot read ends the scan too. Its readable items are still added and updated. Failed requests are ignored.
+- One limit: if one item leaves the list and another arrives while you are scanning, the total stays the same. If no page you load afterwards shows the change, an item that shifted onto a page you have already seen can be removed. It comes back when you view its page again.
 
 **Used-up items** (sold, reduced, used as material) stay in the viewer until the next complete scan of the place they were in. When more items are saved for a place than the game says it holds, the viewer shows `N saved items may no longer exist - scan all pages to clean up`.
 
@@ -132,9 +134,9 @@ A scan covers one category in one place. For weapons and summons, the inventory,
 
 - The crate's **Everything** tab and filtered pages add and update weapons and summons. For a scan, use the unfiltered **Weapons** or **Summons** list. Gifts with and without a time limit are scanned separately.
 - A complete crate scan removes missing gifts from that category and crate tab. If its unfiltered first page reports an empty list, the viewer clears that category and tab. Inventory and stash items have their own scans.
-- While syncing, a confirmed pick-up removes the gift from the viewer. Browse the inventory page where it lands to capture the item under its new ID. After a pick-up changes the count during a scan, start again from page 1. If capture was paused when you picked up the item, scan the crate again to remove the stale gift.
+- While syncing, a confirmed pick-up removes the gift from the viewer. Browse the inventory page where it lands to capture the item under its new ID. A pick-up during a scan of the crate or of the inventory ends that scan: start again from page 1. If capture was paused when you picked up the item, scan the crate again to remove the stale gift.
 
-Party and weapon enhancement material screens add and update your items without moving or removing them. Other lists, such as support summons, are ignored.
+Party and weapon enhancement material screens add and update your items without moving or removing them. When a list shows only some details of an item, the others stay as they were saved. Other lists, such as support summons, are ignored.
 
 Items saved by version 1.1.0 have no place and count as inventory items. If some of them are in a stash, open the stash before you complete an inventory scan; otherwise they are removed and come back when you next open it.
 
@@ -151,13 +153,15 @@ The viewer shows the status of each scan:
 | `The last page captured was filtered — it does not count towards a scan` | Turn the in-game filter off to scan |
 | `Last full sync: <date>` | Timestamp of the most recent complete inventory scan |
 
-If saving fails, the viewer shows the error until the next successful save.
+If saving fails, the viewer shows the error until the next successful save, also when the browser's 10 MB for the extension are full.
+
+**Pause** in the viewer's header stops capturing in every game tab. An answer to a request the game sent before or during the pause is not saved after you resume either: open that page again.
 
 ---
 
 ## Importing
 
-**Roster files.** The Import button accepts roster exports, including versions 1.1.0, 1.2.0 and 1.3.0. Items you already have are never changed. An item needs an instance ID and a master ID. Invalid numeric stats become 0 for inventory and stash items. Crate items keep their place, quantity, and unknown stats. The viewer reports `N added, N already there, N skipped`.
+**Roster files.** The Import button accepts roster exports, including versions 1.1.0, 1.2.0 and 1.3.0. Items you already have are never changed. An item needs an instance ID and a master ID; text and whole numbers are IDs, blank text and 0 are not. Invalid numeric stats become 0 for inventory and stash items. Crate items keep their place, quantity, and unknown stats. The viewer reports `N added, N already there, N skipped`.
 
 **Database files** replace a table only if the new one has at least one row with a numeric ID. Otherwise the saved table is kept, and the viewer says which table was refused and why. Rows without a numeric ID are left out and counted, and the same applies to a sync from gbf.wiki.
 
@@ -213,7 +217,7 @@ With Node.js installed, run `node --test tests/` in the project folder. There is
 
 | Permission | Reason |
 |---|---|
-| `storage` | Persist captured roster, scan state, and DB cache locally; keep the session count and the IDs of picked-up crate items until the browser closes |
+| `storage` | Persist captured roster, scan state, and DB cache locally; keep the session count, the IDs of picked-up crate items and the last failed save until the browser closes |
 | `tabs` | Open / focus the viewer tab on icon click |
 | `game.granbluefantasy.jp` | Inject content scripts to read the relevant item lists and crate pick-up confirmations |
 | `gbf.wiki` | Background fetch of DB data (bypasses CORS restrictions on the viewer page) |
@@ -222,7 +226,7 @@ With Node.js installed, run `node --test tests/` in the project folder. There is
 
 ## Privacy
 
-Your roster and the database are stored **locally** in your browser's extension storage (`chrome.storage.local`). `chrome.storage.session` keeps the session count and the IDs of crate items you picked up, until the browser closes. Whether the sidebar is hidden is kept in the viewer page's own `localStorage`. Your roster is never uploaded.
+Your roster and the database are stored **locally** in your browser's extension storage (`chrome.storage.local`). `chrome.storage.session` keeps the session count, the IDs of crate items you picked up and the message of a failed save, until the browser closes. Whether the sidebar is hidden is kept in the viewer page's own `localStorage`. Your roster is never uploaded.
 
 The extension contacts two servers, both to read from them:
 

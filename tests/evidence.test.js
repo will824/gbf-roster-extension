@@ -231,7 +231,7 @@ for (const [name, place] of Object.entries(PLACES)) {
     const { ext, page, all, scan: current } = await scanned(place, 2);
     const one = [all[0]];
     const [fresh] = place.make(900, 900);
-    const before = structuredClone(ext.data.totals);
+    const total = () => ext.data.totals.weapons[place.key.split('/')[1]];
 
     for (const change of [
       { last: 0 }, { last: 2 }, { last: 3 }, { count: 0 }, { count: 0, last: 0 }, { count: 0, last: 3 },
@@ -241,17 +241,20 @@ for (const [name, place] of Object.entries(PLACES)) {
       await place.open(page, one, 1, change);
       assert.equal(stored(ext).length, all.length, JSON.stringify(change));
       assert.ok(!current()?.completed_at, JSON.stringify(change));
+      // a page with a row too few is short, its total may still be right
+      if (change.count !== 2) assert.equal(total(), all.length, `${JSON.stringify(change)} gave a total`);
     }
     // more rows than a page has
     const crowd = place.make(1, place.size + 1);
     const { list } = listPage('weapon', crowd, 1);
-    await place.open(page, crowd, 1, { list: name === 'crate' ? crowd.map(gift) : [...list, entry('weapon', crowd.at(-1))], last: 1 });
+    await place.open(page, crowd, 1, { list: name === 'crate' ? crowd.map(gift) : [...list, entry('weapon', crowd.at(-1))], last: 1, count: place.size });
     assert.equal(stored(ext).length, all.length);
+    assert.equal(total(), all.length);
 
     // its items count all the same
     await place.open(page, [fresh], 1, { last: 5 });
     assert.ok(stored(ext).includes(place.id(fresh)));
-    assert.deepEqual(Object.keys(ext.data.totals.weapons), Object.keys(before.weapons));
+    assert.equal(total(), all.length);
   });
 }
 

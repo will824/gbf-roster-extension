@@ -20,13 +20,16 @@ A Chrome Extension (Manifest V3) that passively captures your Granblue Fantasy c
 ### Viewer
 - **Live updates** — the viewer tab refreshes in real time as new data arrives; the LIVE badge flashes when items or scan progress change
 - **Three tabs** — Characters, Weapons, Summons, each with its own filters; switching tabs resets the filters and the sort order, while the search text and card size stay
-- **Header stats** — total count per category, and the items captured as new since the browser started ("This Session"; Clear resets it, imports do not count)
+- **Totals** — each tab shows how many items it has; the header shows the items captured as new since the browser started ("This Session"; Clear resets it, imports do not count)
+- **Sidebar** — tabs, search, filters, sort and card size are in a sidebar on the left
+- **Hiding the sidebar** — **Hide filters** gives the cards the whole width. A slim bar that stays at the top keeps the tabs, the element gems, search, sort and card size; its **Filters** button brings the sidebar back. The other filters are only in the sidebar: while some are on, the button shows how many and a line under the bar names them. The viewer remembers your choice
+- **Database button** — in the header; opens the database tables with their Sync buttons and **Export DB**
 
 ### Filters & Sorting
 
 **All tabs**
 
-- **Element pills** — Fire, Water, Earth, Wind, Light, Dark (items with unknown element pass through all filters so they are never silently hidden)
+- **Element gems** — Fire, Water, Earth, Wind, Light, Dark, drawn for this extension (items with unknown element pass through all filters so they are never silently hidden)
 - **Uncap (★) dropdown** — filter by 0★ through 6★. Crate items appear under **All ★**.
 - **Rarity dropdown** — SSR / SR / R / N
 - **"In Use" pill** — show only items currently equipped in a party
@@ -43,12 +46,14 @@ When a roster-based dropdown loses its selected option, it returns to "All". Whe
 
 ### Card View
 - **Full / Compact toggle** — switch between large cards and a dense grid
-- **Badges** — Ring, arousal tier of characters (Tx), Party / Main, Phase (Px), Arousal level of weapons (Ax), Augment bonus, Quality (Qx), Stash and Crate, shown directly on cards
+- **Wide cards** — each shows the item's whole picture, its name, series or character type, level and stars
+- **Element** — a gem on the picture and an edge in the element's colour
+- **Labels** — **In use**, **Stash** and **Crate** (with the quantity of a gift with several copies) on the picture. A gift in the crate says **No level yet**
+- **Badges** — Ring, arousal tier of characters (Tx), Party / Main, Phase (Px), Arousal level of weapons (Ax), Augment bonus, Quality (Qx)
 - **Images load as you scroll**, so a large list does not request them all at once
-- **Element-coloured borders** — cards are visually colour-coded by element
 
 ### Detail Panel
-- Click any card to open a slide-in panel with the item's artwork (its name, if the image cannot load) and a full stat table; `Esc` closes it
+- Click any card to open a panel beside the list with the item's artwork (its name, if the image cannot load) and a full stat table. The list stays usable: click another card to show that one. **✕** or `Esc` closes it, and so does switching tabs
 - **Wiki Page link** — opens the gbf.wiki article for that item directly
 - **Characters**: element, uncap, level, type, race, weapon speciality, arousal level, ring status, in-use status, instance ID, last synced
 - **Weapons**: element, uncap, level, phase, skill level, series, type, arousal (level / max / form), bonus ATK/HP, skill icon names, augment list, in-use status, instance ID, last synced
@@ -170,7 +175,7 @@ When an import fails, the message says why:
 ## Database Sync
 
 1. Open the viewer tab
-2. Tables you do not have yet are downloaded by themselves; in the **Database** panel below the header, click **Sync** to fetch one again
+2. Tables you do not have yet are downloaded by themselves; open **Database** in the header and click **Sync** to fetch one again
 3. The panel shows entry counts and how long ago each table was last synced
 
 The DB is required for names, elements, and most filter dropdowns to work. It only needs to be re-synced when you want fresh wiki data. If gbf.wiki answers with no usable rows, the saved table is kept and the viewer says so.
@@ -191,6 +196,7 @@ gbf-roster-extension/
 │   ├── viewer.html    — Viewer tab UI
 │   ├── viewer.js      — Filters, rendering, DB loading, import/export, detail panel
 │   ├── viewer.css     — Dark GBF-themed styles
+│   ├── gems/          — The six element gems (our own SVG drawings)
 │   └── fonts/         — Cinzel and Rajdhani (WOFF2) with their OFL licences
 ├── icons/
 │   └── icon16/48/128.png
@@ -207,7 +213,7 @@ With Node.js installed, run `node --test tests/` in the project folder. There is
 
 | Permission | Reason |
 |---|---|
-| `storage` | Persist captured roster, scan state, and DB cache locally; keep the session count until the browser closes |
+| `storage` | Persist captured roster, scan state, and DB cache locally; keep the session count and the IDs of picked-up crate items until the browser closes |
 | `tabs` | Open / focus the viewer tab on icon click |
 | `game.granbluefantasy.jp` | Inject content scripts to read the relevant item lists and crate pick-up confirmations |
 | `gbf.wiki` | Background fetch of DB data (bypasses CORS restrictions on the viewer page) |
@@ -216,7 +222,7 @@ With Node.js installed, run `node --test tests/` in the project folder. There is
 
 ## Privacy
 
-Your roster and the database are stored **locally** in your browser's extension storage (`chrome.storage.local`; the session count in `chrome.storage.session`). Your roster is never uploaded.
+Your roster and the database are stored **locally** in your browser's extension storage (`chrome.storage.local`). `chrome.storage.session` keeps the session count and the IDs of crate items you picked up, until the browser closes. Whether the sidebar is hidden is kept in the viewer page's own `localStorage`. Your roster is never uploaded.
 
 The extension contacts two servers, both to read from them:
 

@@ -314,6 +314,49 @@ function placeOf(item) {
   return item.place || 'inventory';
 }
 
+// Two copies of one item: the later one counts, except where it says no more
+// than a new item would. A copy that a list without a place added stands in the
+// inventory, so any other place is the one that is known.
+function mergeCopies(category, a, b) {
+  const [older, newer] = (a.last_seen || 0) > (b.last_seen || 0) ? [b, a] : [a, b];
+  const imageOnly = String(newer.master_id).split('_')[0] === String(newer.image_id);
+  const saysNothing = (field, value) =>
+    value === undefined || value === null || value === ''
+    || JSON.stringify(value) === JSON.stringify(NEW_ITEM[category][field])
+    || (imageOnly && (field === 'master_id' || field === 'image_id'));
+
+  const merged = { ...older };
+  for (const [field, value] of Object.entries(newer)) {
+    if (merged[field] === undefined || !saysNothing(field, value)) merged[field] = value;
+  }
+  merged.place = [newer, older].map(placeOf).find(place => place !== 'inventory') || 'inventory';
+  return merged;
+}
+
+// The saved items with their IDs as text, each item once. Earlier versions could
+// save a number and its text as two items, or entries that are not items at all;
+// a null would stop every later save.
+function readSaved(category, saved) {
+  const items = [];
+  const index = new Map();
+  for (const item of (saved || []).filter(isRecord)) {
+    if (!isId(item.instance_id)) {
+      items.push(item);
+      continue;
+    }
+    const instance_id = String(item.instance_id);
+    const key = `${isCratePlace(item.place)}/${instance_id}`;
+    const i = index.get(key);
+    if (i === undefined) {
+      index.set(key, items.length);
+      items.push({ ...item, instance_id });
+    } else {
+      items[i] = { ...mergeCopies(category, items[i], item), instance_id };
+    }
+  }
+  return items;
+}
+
 // An item seen for the first time, or null when nothing says what it is. A weapon
 // can show it by its image alone; its master ID replaces that one when it comes.
 function newItem(category, item, place) {
@@ -427,8 +470,8 @@ async function handlePickup(ids) {
 
   const update = {};
   for (const category of ['weapons', 'summons']) {
-    const items = res[category] || [];
-    const kept = items.filter(item => !isCratePlace(item?.place) || !received.has(item.instance_id));
+    const items = readSaved(category, res[category]);
+    const kept = items.filter(item => !isCratePlace(item.place) || !received.has(item.instance_id));
     if (kept.length !== items.length) update[category] = kept;
   }
   if (Object.keys(update).length) {
@@ -460,9 +503,7 @@ async function handleItems({ category, items, place = null, pagination, filtered
 
   const now = Date.now();
 
-  // An import by an earlier version could save a null, or another entry that is
-  // not an item; a null would stop every later save.
-  const saved  = (res[category] || []).filter(isRecord);
+  const saved  = readSaved(category, res[category]);
   const merged = upsertItems(category, saved, items, place, now);
   let list = merged.items;
   const update = {
@@ -613,8 +654,8 @@ async function importRoster(lists) {
   let known = 0;
 
   Object.entries(lists).forEach(([key, list]) => {
-    const items = [...(existing[key] || [])];
-    const ids   = new Set(items.map(item => item?.instance_id).filter(isId).map(String));
+    const items = readSaved(key, existing[key]);
+    const ids   = new Set(items.map(item => item.instance_id).filter(isId));
     const before = items.length;
     list.forEach(item => {
       if (ids.has(item.instance_id)) {

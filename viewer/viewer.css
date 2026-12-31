@@ -621,7 +621,7 @@ main { min-width: 0; padding: 0 18px 40px; }
   .topbar-row { padding: 7px 12px; }
 }
 @media (max-width: 960px) {
-  .action-btn .btn-label, #sync-toggle-label, .live-badge { display: none; }
+  .action-btn .btn-label, #sync-toggle-label { display: none; }
 }
 @media (max-height: 760px) {
   #sidebar { gap: 8px; }

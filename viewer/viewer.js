@@ -142,11 +142,15 @@ function ingestDBData(key, data) {
   }
 }
 
-// Use a saved table, unless it is the one in use already
-const tableTime = {};   // category → when the table in use was saved
-function useTable(key, data, savedAt) {
-  if (savedAt !== undefined && savedAt === tableTime[key]) return false;
-  tableTime[key] = savedAt;
+// Use a saved table, unless it is the one in use already. The contents decide: a
+// file keeps its date when it is edited. Storage sorts the fields of a row, so
+// their order does not count.
+const tableText = {};   // category → the table in use, as text
+function useTable(key, data) {
+  const text = JSON.stringify(data, (_, value) => isRecord(value)
+    ? Object.fromEntries(Object.keys(value).sort().map(field => [field, value[field]])) : value);
+  if (text === tableText[key]) return false;
+  tableText[key] = text;
   ingestDBData(key, data);
   return true;
 }
@@ -190,7 +194,7 @@ async function loadDB() {
   Object.entries(DB_CACHE_KEYS).forEach(([key, cacheKey]) => {
     const entry = cached[cacheKey];
     if (entry?.data && Object.keys(entry.data).length > 0) {
-      useTable(key, entry.data, entry.synced_at);
+      useTable(key, entry.data);
       console.log(`[DB] ${key}: loaded ${Object.keys(db[key]).length} entries from cache (synced ${formatAge(entry.synced_at)} ago)`);
     } else {
       missing.push(key);
@@ -218,16 +222,14 @@ async function syncDB(key, url, { silent = false } = {}) {
     if (!result.ok) throw new Error(result.error);
 
     const data = result.data;
-    const savedAt = Date.now();
-    tableTime[key] = savedAt;   // this page loads it below, not from the change
     try {
       await chrome.storage.local.set({
-        [DB_CACHE_KEYS[key]]: { data, synced_at: savedAt },
+        [DB_CACHE_KEYS[key]]: { data, synced_at: Date.now() },
       });
     } catch (e) {
       throw new Error(`could not save: ${e.message}`);
     }
-    ingestDBData(key, data);
+    useTable(key, data);
 
     const loaded = `${Object.keys(db[key]).length} entries${skippedRows(result.skipped)}`;
     console.log(`[DB] ${key}: synced ${loaded}`);
@@ -404,8 +406,8 @@ chrome.storage.onChanged.addListener((changes, area) => {
   // a table synced or imported in another viewer page
   Object.entries(DB_CACHE_KEYS).forEach(([key, cacheKey]) => {
     const entry = changes[cacheKey]?.newValue;
-    if (!entry?.data || !useTable(key, entry.data, entry.synced_at)) return;
-    if (key === activeTab) scheduleRedraw();
+    if (!entry?.data) return;
+    if (useTable(key, entry.data) && key === activeTab) scheduleRedraw();
     updateSyncPanel();
   });
 
@@ -1331,7 +1333,7 @@ async function importDatabase(data) {
   let total = 0;
   res.saved.forEach(key => {
     const entry = tables[DB_CACHE_KEYS[key]];
-    useTable(key, entry?.data ?? data[key], entry?.synced_at);
+    useTable(key, entry?.data ?? data[key]);
     total += Object.keys(db[key]).length;
   });
   updateSyncPanel();

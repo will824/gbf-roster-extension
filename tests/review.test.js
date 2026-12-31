@@ -149,3 +149,40 @@ test('cards are buttons: named, opened from the keyboard, and keeping the focus'
   ui.change({ weapons: [roster[0], roster[2]] });
   assert.equal(focused(ui), ui.cards()[0]);
 });
+
+// ── Tables with the same date ──────────────────────────────────────────────
+
+const names = ui => ui.cards().map(c => c.querySelector('.card-name')?.textContent);
+const edited = [{ id: '1', name: 'Ember Blade', element: 'Fire' }, { id: '2', name: 'Tide Lance' }];
+
+test('a table with other contents is shown even if its date is the same', async () => {
+  // in a viewer that is open beside the one that imports
+  const other = await open();
+  other.change({ db_cache_weapons: { data: edited, synced_at: 1 } });
+  assert.deepEqual(names(other), ['Ember Blade', 'Ember Blade', 'Tide Lance']);
+
+  // and in the one that imports
+  const saved = data();
+  const ui = await open(saved, { reply: () => {
+    saved.db_cache_weapons = { data: edited, synced_at: 1 };
+    return { ok: true, saved: ['weapons'], refused: [], skipped: 0 };
+  } });
+  const input = ui.get('import-input');
+  input.files = [{ text: async () => JSON.stringify({ type: 'gbf_database', weapons: edited }) }];
+  input.dispatch('change');
+  await ui.settle();
+  assert.deepEqual(names(ui), ['Ember Blade', 'Ember Blade', 'Tide Lance']);
+});
+
+test('the same table saved again redraws nothing, but its new date is shown', async () => {
+  const ui = await open();
+  const cards = ui.cards();
+  const same = [{ element: 'Fire', name: 'Ember Edge', id: '1' }, { name: 'Tide Lance', id: '2' }];   // as storage gives it back
+  const before = ui.get('sync-age-weapons').textContent;
+
+  ui.change({ db_cache_weapons: { data: same, synced_at: Date.now() } });
+  await ui.settle();
+
+  ui.cards().forEach((card, i) => assert.equal(card, cards[i], 'the cards were drawn again'));
+  assert.notEqual(ui.get('sync-age-weapons').textContent, before);
+});

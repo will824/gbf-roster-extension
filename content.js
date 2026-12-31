@@ -284,7 +284,8 @@
   }
 
   function toFlag(value) {
-    return value === undefined || value === null ? undefined : value !== '0' && Boolean(value);
+    if (value === true || value === 1 || value === '1') return true;
+    return value === false || value === 0 || value === '0' ? false : undefined;
   }
 
   // A list, or text or an object standing in for one
@@ -326,13 +327,14 @@
       has_npcaugment: toFlag(param.has_npcaugment_constant),
       is_used:       toFlag(row.is_used)   ?? (listed ? false : undefined),
       is_mypage:     toFlag(row.is_mypage) ?? (listed ? false : undefined),
-      ...parseCharacterImage(toId(param.image_id_2)),
+      ...parseCharacterImage(param.image_id_2 === '' ? '' : toId(param.image_id_2)),
     });
   }
 
-  // <master ID>_<art tier>, then _<costume number> or _st<style>
+  // <master ID>_<art tier>, then _<costume number> or _st<style>. An empty one
+  // clears what an earlier image said.
   function parseCharacterImage(image) {
-    if (!image) return {};
+    if (image === undefined) return {};
     const [, tier = '', extra = ''] = image.split('_');
     return {
       image_id_2:    image,
@@ -350,6 +352,12 @@
 
     const arousal = toRecord(param.arousal);
 
+    // A row with every skill slot and the arousal marker is a complete one: the
+    // game writes null there for an empty slot and for "no arousal"
+    const complete = toFlag(arousal.is_arousal_weapon) !== undefined
+      && ['skill1_image', 'skill2_image', 'skill3_image'].every(slot => slot in master);
+    const orEmpty = (value, read, empty) => complete && value === null ? empty : read(value);
+
     return pickKnown({
       instance_id:   iid,
       master_id:     toId(master.id),
@@ -360,22 +368,22 @@
       max_evo:       toNumber(master.max_evolution_level),
       release_max_evo: toNumber(master.release_max_evolution_level),
       skill_level:   toText(param.skill_level),
-      skill1:        toText(master.skill1_image),
-      skill2:        toText(master.skill2_image),
-      skill3:        toText(master.skill3_image),
+      skill1:        orEmpty(master.skill1_image, toText, ''),
+      skill2:        orEmpty(master.skill2_image, toText, ''),
+      skill3:        orEmpty(master.skill3_image, toText, ''),
       rarity:        toLabel(master.rarity),
       group:         toLabel(master.is_group),
       sold_price:    toText(master.sold_price),
       archaic:       toLabel(master.archaic),
       no_item_uncap: toFlag(master.can_not_upgrade_at_item),
       is_arousal:          toFlag(arousal.is_arousal_weapon),
-      arousal_unlocked:    toFlag(arousal.is_complete_condition),
-      arousal_battles_needed: battlesNeeded(arousal),
-      arousal_level:       toNumber(arousal.level),
-      arousal_max_level:   toNumber(arousal.max_level),
-      arousal_form:        toNumber(arousal.form),
-      arousal_form_name:   toText(arousal.form_name),
-      arousal_caution:     toFlag(arousal.is_caution),
+      arousal_unlocked:    orEmpty(arousal.is_complete_condition, toFlag, false),
+      arousal_battles_needed: orEmpty(arousal.release_conditions, () => battlesNeeded(arousal), 0),
+      arousal_level:       orEmpty(arousal.level, toNumber, 0),
+      arousal_max_level:   orEmpty(arousal.max_level, toNumber, 0),
+      arousal_form:        orEmpty(arousal.form, toNumber, 0),
+      arousal_form_name:   orEmpty(arousal.form_name, toText, ''),
+      arousal_caution:     orEmpty(arousal.is_caution, toFlag, false),
       bonus_attack:        toNumber(param.bonus_attack),
       bonus_hp:            toNumber(param.bonus_hp),
       is_odiant:     toFlag(toRecord(param.odiant).is_odiant_weapon),
@@ -388,8 +396,7 @@
   }
 
   function battlesNeeded({ is_arousal_weapon: is, release_conditions: conditions }) {
-    if (toFlag(is) === undefined) return undefined;
-    if (!toFlag(is) || (Array.isArray(conditions) && !conditions.length)) return 0;
+    if (toFlag(is) === false || (Array.isArray(conditions) && !conditions.length)) return 0;
     return toNumber(conditions?.[0]?.condition_value);
   }
 

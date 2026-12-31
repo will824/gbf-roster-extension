@@ -204,6 +204,86 @@ test('art tier, costume and style change together, with their image', async () =
   assert.deepEqual(look(), [1, false, 0]);
 });
 
+test('an empty character image clears the art, costume and style of the earlier one', async () => {
+  const { ext, page } = await withFull('npc');
+  const show = image_id_2 => page.browse('/party/npcs/1', { list: [{ param: { id: 'i1', image_id_2 } }] });
+  await show('3040000000_04_17');
+  assert.equal(item(ext, 'npc').has_costume, true);
+
+  for (const absent of [undefined, null]) await show(absent);
+  assert.equal(item(ext, 'npc').has_costume, true);
+  await show('');
+  assert.deepEqual(item(ext, 'npc'), { ...SAVED.npc, image_id_2: '', art_tier: 1, has_costume: false, style_variant: 0 });
+});
+
+test('the battles an arousal needs are read on their own', async () => {
+  const { ext, page } = await withFull('weapon');
+  const show = arousal => page.browse('/party/weapon/1', { list: [{ param: { id: 'i1', arousal } }] });
+
+  await show({ release_conditions: [{ condition_value: '6' }] });
+  assert.deepEqual(item(ext, 'weapon'), { ...SAVED.weapon, arousal_battles_needed: 6 });
+  for (const unreadable of [undefined, null, 'x', [{}], [{ condition_value: '' }]]) await show({ release_conditions: unreadable });
+  assert.equal(item(ext, 'weapon').arousal_battles_needed, 6);
+  await show({ release_conditions: [] });
+  assert.deepEqual(item(ext, 'weapon'), { ...SAVED.weapon, arousal_battles_needed: 0 });
+});
+
+test('in a complete weapon row null means empty, for skill slots and for arousal', async () => {
+  // As the game answers for a weapon without arousal and with one skill
+  const none = {
+    is_arousal_weapon: false, level: null, form: null, form_name: null, is_complete_condition: false,
+    release_conditions: [], max_level: null, is_caution: false,
+  };
+  const row = (arousal, master) => ({
+    ...FULL.weapon, param: { ...FULL.weapon.param, arousal }, master: { ...FULL.weapon.master, skill2_image: null, skill3_image: null, ...master },
+  });
+  const cleared = {
+    is_arousal: false, arousal_unlocked: false, arousal_battles_needed: 0, arousal_level: 0, arousal_max_level: 0,
+    arousal_form: 0, arousal_form_name: '', arousal_caution: false, skill2: '', skill3: '',
+  };
+  for (const path of [inventoryPath('weapon', 1), '/party/weapon/1']) {
+    for (const arousal of [none, { ...blank(none, null), is_arousal_weapon: false }]) {
+      const { ext, page } = await withFull('weapon');
+      await page.browse(path, answer('weapon', [row(arousal)]));
+      assert.deepEqual(item(ext, 'weapon'), { ...SAVED.weapon, ...cleared });
+    }
+  }
+
+  // without one of the slots, or the marker, the row is not complete
+  for (const sparse of [row(none, { skill1_image: undefined }), row({ ...none, is_arousal_weapon: null })]) {
+    const { ext, page } = await withFull('weapon');
+    await page.browse('/party/weapon/1', { list: [sparse] });   // JSON leaves an undefined field out
+    const { skill2, skill3, arousal_level, arousal_form_name } = item(ext, 'weapon');
+    assert.deepEqual([skill2, skill3, arousal_level, arousal_form_name], ['S2', 'S3', 12, 'Attack']);
+  }
+});
+
+test('flags are read from true, false, 0 and 1 only', async () => {
+  const FLAGS = {
+    npc:    { is_used: 'is_used', is_mypage: 'is_mypage' },
+    weapon: { is_used: 'is_used', 'param.is_locked': 'is_locked', 'master.can_not_upgrade_at_item': 'no_item_uncap' },
+    summon: { is_used: 'is_used', is_mypage: 'is_mypage', 'param.is_locked': 'is_locked', 'master.is_temporary': 'is_temporary' },
+  };
+  for (const [kind, path] of OWNED_LISTS) {
+    for (const [from, field] of Object.entries(FLAGS[kind])) {
+      const { ext, page } = await withFull(kind);
+      const show = value => {
+        const row = { param: { id: 'i1' }, master: {} };
+        const [name, part] = from.split('.').reverse();
+        (part ? row[part] : row)[name] = value;
+        return page.browse(path, { list: [row] });
+      };
+      for (const [value, read] of [[false, false], [true, true], [0, false], [1, true], ['0', false], ['1', true]]) {
+        await show(!read);
+        await show(value);
+        assert.equal(item(ext, kind)[field], read, `${from} ${JSON.stringify(value)}`);
+        for (const malformed of [{}, [], { no: true }, '', ' ', 'false', 'yes', 2, -1, null]) await show(malformed);
+        assert.equal(item(ext, kind)[field], read, `${from} after unreadable values`);
+      }
+    }
+  }
+});
+
 test('an image never replaces a saved master ID, and a real master ID replaces a derived one', async () => {
   const ext = createExtension({ weapons: [{ instance_id: 'i1', master_id: '1234567890', element: 'fire', level: 150 }] });
   const page = createPage(ext);

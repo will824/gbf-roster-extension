@@ -55,3 +55,28 @@ test('an element the page does not know passes every element filter and shows no
   card(1).click();
   assert.equal(ui.find('.detail-element').querySelector('.gem'), null);
 });
+
+test('the open detail panel shows the item as it is now, and closes when it is gone', async () => {
+  const ui = await open();
+  ui.cards()[0].click();
+  const link = ui.find('.wiki-link');
+  link.focus();
+  ui.get('detail-scroll').scrollTop = 50;
+
+  const roster = data().weapons;
+  Object.assign(roster[0], { level: 100, place: 'stash:1' });
+  ui.change({ weapons: roster });
+  assert.equal(row(ui, 'Level'), '100');
+  assert.equal(row(ui, 'Stash'), '1');
+  assert.equal(ui.get('detail-scroll').scrollTop, 50);
+  assert.equal(focused(ui), ui.find('.wiki-link'), 'the refresh lost the focus');
+
+  // hidden by a filter, the item still exists
+  ui.click('[data-el="water"]');
+  assert.equal(isOpen(ui), true);
+  ui.click('[data-el="all"]');
+
+  ui.change({ weapons: roster.slice(1) });
+  assert.equal(isOpen(ui), false);
+  assert.equal(ui.get('app').classList.contains('detail-open'), false);
+});

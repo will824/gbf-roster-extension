@@ -807,6 +807,7 @@ function rebuildDynamicFilters() {
 function render() {
   clearTimeout(searchTimeout);   // this draw already uses what was typed
   updateFilterSummary();         // every change of a filter ends here
+  refreshDetail();               // and every change of the roster or the database
   const grid       = document.getElementById('grid');
   const countLabel = document.getElementById('count-label');
   document.getElementById('section-label').textContent = activeTab.charAt(0).toUpperCase() + activeTab.slice(1);
@@ -900,25 +901,34 @@ function appendAll(parent, ...nodes) {
   return parent;
 }
 
-let detailFor = null;   // the item in the detail panel, as "<type>/<instance ID>"
-const detailKey = (type, item) => `${type}/${idText(item.instance_id)}`;
+let detail = null;      // what the detail panel shows: { type, item, src }
+
+// The entry of `list` for the same item, which a change may have read anew
+function sameItem(list, item) {
+  if (list.includes(item)) return item;
+  const id = idText(item.instance_id);
+  // without an instance ID, only the master ID tells entries apart
+  const found = list.filter(i => idText(i.instance_id) === id && (id !== '' || i.master_id === item.master_id));
+  return found.find(i => i.master_id === item.master_id) || found[0] || null;
+}
+
+function imageSrc(type, item) {
+  if (type === 'characters') return charImg(item.master_id, item.art_tier);
+  if (type === 'weapons') return weaponImg(item.image_id || item.master_id);
+  return summonImg(isCratePlace(item.place) ? item.image_id || item.master_id : item.master_id);
+}
 
 function makeCard(item, type) {
   const element = getElement(type, item);
   const card = makeEl('div', `card ${element}`);
-  if (detailFor === detailKey(type, item)) card.classList.add('selected');
+  if (detail?.item === item) card.classList.add('selected');
   const crate = isCratePlace(item.place);
-
-  let imgSrc;
-  if (type === 'characters') imgSrc = charImg(item.master_id, item.art_tier);
-  else if (type === 'weapons') imgSrc = weaponImg(item.image_id || item.master_id);
-  else imgSrc = summonImg(crate ? item.image_id || item.master_id : item.master_id);
 
   const pic = makeEl('div', 'card-pic');
   const img = document.createElement('img');
   img.className = 'card-img';
   img.loading = 'lazy';   // before src, or the request has already started
-  img.src = imgSrc;
+  img.src = imageSrc(type, item);
   img.alt = getName(type, item.master_id) || item.master_id;
   img.onerror = function () {
     this.style.display = 'none';
@@ -985,35 +995,65 @@ function makeCard(item, type) {
   marks.appendChild(badges);
   info.appendChild(marks);
   card.appendChild(info);
-  card.addEventListener('click', () => showDetail(item, type, imgSrc, card));
+  card.addEventListener('click', () => showDetail(item, type, card));
   return card;
 }
 
 // ── Detail panel ───────────────────────────────────────────────────────────
-function showDetail(item, type, imgSrc, card) {
-  const element = getElement(type, item);
-  // An image that fails to load gives way to the name, as on the cards
-  const img  = document.getElementById('detail-img');
-  const wrap = img.parentElement;
-  wrap.querySelector('.card-img-fallback')?.remove();
-  img.style.display = '';
-  img.onerror = () => {
-    img.style.display = 'none';
-    wrap.prepend(makeEl('div', 'card-img-fallback', getName(type, item.master_id) || item.master_id));
-  };
-  img.src = imgSrc;
+function showDetail(item, type, card) {
   // The panel stands beside the list, which stays in use: the next card clicked
   // takes it over
-  detailFor = detailKey(type, item);
-  const panel = document.getElementById('detail-panel');
+  detail = { type, item };
   keepInPlace(card, () => {
     document.querySelector('.card.selected')?.classList.remove('selected');
     card.classList.add('selected');
-    panel.classList.add('open');
+    document.getElementById('detail-panel').classList.add('open');
     document.getElementById('app').classList.add('detail-open');
   });
+  fillDetail();
   document.getElementById('detail-scroll').scrollTop = 0;
+}
 
+// Show the item as it is now, or close the panel if it is gone
+function refreshDetail() {
+  if (!detail) return;
+  const item = sameItem(roster[detail.type], detail.item);
+  if (!item) { closeDetail(); return; }
+  detail.item = item;
+  fillDetail();
+}
+
+function fillDetail() {
+  fillDetailPicture();
+  fillDetailBody();
+}
+
+function fillDetailPicture() {
+  const { type, item } = detail;
+  const src  = imageSrc(type, item);
+  const name = getName(type, item.master_id) || item.master_id;
+  const img  = document.getElementById('detail-img');
+  const wrap = img.parentElement;
+  const fallback = wrap.querySelector('.card-img-fallback');
+  // An image that fails to load gives way to the name, as on the cards
+  img.onerror = () => {
+    img.style.display = 'none';
+    wrap.prepend(makeEl('div', 'card-img-fallback', name));
+  };
+  // the same picture stays, loaded or failed, so that a refresh does not flash
+  if (detail.src === src) {
+    if (fallback) fallback.textContent = name;
+    return;
+  }
+  detail.src = src;
+  fallback?.remove();
+  img.style.display = '';
+  img.src = src;
+}
+
+function fillDetailBody() {
+  const { type, item } = detail;
+  const element = getElement(type, item);
   const name    = getName(type, item.master_id);
   const series  = getSeries(type, item.master_id);
   const wtype   = type === 'weapons'    ? getWeaponType(item.image_id || item.master_id) : null;
@@ -1086,8 +1126,8 @@ function showDetail(item, type, imgSrc, card) {
   // encodeURIComponent throws on a lone surrogate, which a file can hold
   const wikiUrl  = wikiSlug ? `https://gbf.wiki/${encodeURIComponent(wikiSlug.toWellFormed())}` : null;
 
-  const body = document.getElementById('detail-body');
-  body.replaceChildren(makeEl('div', 'detail-id', type.slice(0, -1).toUpperCase()));
+  const body = makeEl('div');
+  body.appendChild(makeEl('div', 'detail-id', type.slice(0, -1).toUpperCase()));
   if (name) body.appendChild(makeEl('div', 'detail-name', name));
   const elementLine = appendAll(makeEl('div', `detail-element ${element}`),
     makeGem(element), makeEl('span', 'element-name', element || item.element || '—'), useTag(item), placeTag(item));
@@ -1118,6 +1158,17 @@ function showDetail(item, type, imgSrc, card) {
     item.augment.forEach(a => list.appendChild(makeEl('div', '', `Skill ${a?.skill_id} ${a?.show_value}`)));
     body.appendChild(list);
   }
+  replaceDetailBody(body);
+}
+
+// An unchanged panel is left alone, so that a selection in it survives a capture
+function replaceDetailBody(next) {
+  const body = document.getElementById('detail-body');
+  const link = body.querySelector('.wiki-link');
+  if (next.textContent === body.textContent && next.querySelector('.wiki-link')?.href === link?.href) return;
+  const hadFocus = !!link && document.activeElement === link;
+  body.replaceChildren(...next.childNodes);
+  if (hadFocus) body.querySelector('.wiki-link')?.focus({ preventScroll: true });
 }
 
 document.getElementById('detail-close').addEventListener('click', closeDetail);
@@ -1130,8 +1181,8 @@ document.addEventListener('keydown', e => {
   if (inside) dbButton.focus();
 });
 function closeDetail() {
-  if (!detailFor) return;
-  detailFor = null;
+  if (!detail) return;
+  detail = null;
   const card = document.querySelector('.card.selected');
   keepInPlace(card && inView(card) ? card : firstVisibleCard(), () => {
     card?.classList.remove('selected');

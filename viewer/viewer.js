@@ -597,7 +597,9 @@ placeFilters.addEventListener('click', e => {
 
 function rebuildPlaceFilters(items) {
   const available = new Set(items.map(placeCategory));
-  placeFilters.classList.toggle('hidden', available.size < 2);
+  const hidden = available.size < 2;
+  placeFilters.classList.toggle('hidden', hidden);
+  if (hidden) activePlaces.clear();
   placeFilters.querySelectorAll('[data-place]').forEach(pill => {
     const place = pill.dataset.place;
     const hasItems = available.has(place);

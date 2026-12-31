@@ -126,3 +126,17 @@ test('place controls need two distinct places with items', () => {
   ui.setItems([]);
   assert.equal(ui.placeFilters.classList.contains('hidden'), true);
 });
+
+test('hiding the place controls clears the last selection before the controls return', () => {
+  const ui = viewer();
+  ui.setItems([legacy, stashA, stashB]);
+  ui.click('stash');
+
+  ui.setItems([stashA, stashB]);
+  assert.equal(ui.placeFilters.classList.contains('hidden'), true);
+  assert.equal(ui.places.stash.getAttribute('aria-pressed'), 'false');
+  assert.deepEqual(ui.shown(), ['stash-a', 'stash-b']);
+
+  ui.setItems([legacy, stashA, stashB]);
+  assert.deepEqual(ui.shown(), ['legacy', 'stash-a', 'stash-b']);
+});

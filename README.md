@@ -216,6 +216,7 @@ gbf-roster-extension/
 │   ├── viewer.css     — Dark GBF-themed styles
 │   ├── gems/          — The six element gems (our own SVG drawings)
 │   └── fonts/         — Cinzel and Rajdhani (WOFF2) with their OFL licences
+├── docs/              # How the game behaves, for developers
 ├── icons/
 │   └── icon16/48/128.png
 └── tests/             — Automated tests, not part of the extension
@@ -224,6 +225,8 @@ gbf-roster-extension/
 ## Tests
 
 With Node.js installed, run `node --test tests/` in the project folder. There is nothing else to install.
+
+What the extension knows about the game (its lists, IDs, stashes and crate, and how certain each fact is) is written down in [docs/game-behavior.md](docs/game-behavior.md). Update it when a recording shows something new.
 
 ---
 

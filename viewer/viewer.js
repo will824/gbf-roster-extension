@@ -294,7 +294,16 @@ function getRarity(type, id, item)  {
     ? RARITY_NUM_TO_LABEL[item.rarity]
     : dbField(type, id, 'rarity');
 }
-function getElement(type, item)    { return item.element || dbField(type, item.master_id, 'element')?.toLowerCase() || ''; }
+const ELEMENTS = ['fire', 'water', 'earth', 'wind', 'light', 'dark'];
+const knownElement = value => {
+  const element = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  return ELEMENTS.includes(element) ? element : '';
+};
+// The element saved with the item, else the database's; '' when neither is one the
+// page knows. Nothing else reaches a class name: "hidden" would pick up a style.
+function getElement(type, item) {
+  return knownElement(item.element) || knownElement(dbField(type, item.master_id, 'element'));
+}
 // Items saved by an earlier import can have a number, or nothing, as an ID
 function idText(id)                { return String(id ?? ''); }
 
@@ -868,15 +877,10 @@ function render() {
   items.forEach(item => grid.appendChild(makeCard(item, activeTab)));
 }
 
-// Only a known element becomes a class: a value such as "hidden" would pick up
-// other styles
-const ELEMENTS = ['fire', 'water', 'earth', 'wind', 'light', 'dark'];
-const elementClass = element => ELEMENTS.includes(element) ? element : '';
-
 // ── Card ───────────────────────────────────────────────────────────────────
-// The element's gem, or nothing for an element the page does not know
+// The gem of an element from getElement(), or nothing for an unknown one
 function makeGem(element) {
-  if (!elementClass(element)) return null;
+  if (!element) return null;
   const gem = makeEl('span', `gem ${element}`);
   gem.title = capitalize(element);
   return gem;
@@ -901,7 +905,7 @@ const detailKey = (type, item) => `${type}/${idText(item.instance_id)}`;
 
 function makeCard(item, type) {
   const element = getElement(type, item);
-  const card = makeEl('div', `card ${elementClass(element)}`);
+  const card = makeEl('div', `card ${element}`);
   if (detailFor === detailKey(type, item)) card.classList.add('selected');
   const crate = isCratePlace(item.place);
 
@@ -987,6 +991,7 @@ function makeCard(item, type) {
 
 // ── Detail panel ───────────────────────────────────────────────────────────
 function showDetail(item, type, imgSrc, card) {
+  const element = getElement(type, item);
   // An image that fails to load gives way to the name, as on the cards
   const img  = document.getElementById('detail-img');
   const wrap = img.parentElement;
@@ -1029,7 +1034,7 @@ function showDetail(item, type, imgSrc, card) {
   } else if (type === 'characters') {
     rows = [
       ['Master ID',   item.master_id],
-      ['Element',     item.element],
+      ['Element',     element || item.element],
       ['Uncap',       `${item.evolution}★`],
       ['Level',       item.level],
       ['Type',        ctype || '—'],
@@ -1043,7 +1048,7 @@ function showDetail(item, type, imgSrc, card) {
   } else if (type === 'weapons') {
     rows = [
       ['Master ID',   item.master_id],
-      ['Element',     item.element],
+      ['Element',     element || item.element],
       ['Uncap',       `${item.evolution}★`],
       ['Level',       item.level],
       ['Phase',       item.phase || 0],
@@ -1059,7 +1064,7 @@ function showDetail(item, type, imgSrc, card) {
   } else {
     rows = [
       ['Master ID',   item.master_id],
-      ['Element',     item.element],
+      ['Element',     element || item.element],
       ['Uncap',       `${item.evolution}★`],
       ['Level',       item.level],
       ['Phase',       item.phase || 0],
@@ -1084,8 +1089,8 @@ function showDetail(item, type, imgSrc, card) {
   const body = document.getElementById('detail-body');
   body.replaceChildren(makeEl('div', 'detail-id', type.slice(0, -1).toUpperCase()));
   if (name) body.appendChild(makeEl('div', 'detail-name', name));
-  const elementLine = appendAll(makeEl('div', `detail-element ${elementClass(item.element)}`),
-    makeGem(item.element), makeEl('span', 'element-name', item.element || '—'), useTag(item), placeTag(item));
+  const elementLine = appendAll(makeEl('div', `detail-element ${element}`),
+    makeGem(element), makeEl('span', 'element-name', element || item.element || '—'), useTag(item), placeTag(item));
   body.appendChild(elementLine);
   if (wikiUrl) {
     const link = makeEl('a', 'wiki-link', 'Wiki Page ↗');

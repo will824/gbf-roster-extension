@@ -36,6 +36,8 @@
     if (method === 'POST' && path === '/present/receive') return { cratePickup: true };
     if (method === 'POST' && /^\/present\/(term_)?receive_all$/.test(path)) return { cratePickup: true, all: true };
     if (method === 'GET') {
+      if (path === '/container/content/index') return { stashes: 'all' };
+      if ((m = path.match(/^\/rest\/container\/popup_move_list\/(weapon|summon)$/))) return { stashes: m[1] };
       m = path.match(/^\/present\/(list)\/([012])\/(\d+(?:_\d+)*)\/([1-9]\d*)(?:\/0)?$/)
         || path.match(/^\/present\/(term)\/([012])\/(\d+(?:_\d+)*)\/([1-9]\d*)\/0\/0$/);
       const page = m ? Number(m[4]) : null;
@@ -126,6 +128,7 @@
     const data = JSON.parse(text);
     if (route.cratePickup) return handlePickup(data, route.all);
     if (route.crate) return handleCratePage(route, data);
+    if (route.stashes) return handleStashes(route.stashes, data);
     if (!Array.isArray(data.list)) return;
 
     const { category, place } = route;
@@ -163,6 +166,21 @@
     // Post to window so the isolated-world bridge.js can relay to background.js.
     // chrome.runtime.sendMessage is not reliably available in MAIN world content scripts.
     window.postMessage({ __gbfRoster: true, ...message, session: sync.session }, '*');
+  }
+
+  // The stashes with their names: of both categories on the stash screen, of one in
+  // the list shown when moving items. Only what is used is passed on, and
+  // background.js checks it.
+  function handleStashes(kind, data) {
+    const found = kind === 'all' ? data.option?.container_info?.list : { [kind]: data.list };
+    const lists = {};
+    for (const key of ['weapon', 'summon']) {
+      const list = found?.[key];
+      if (!Array.isArray(list) && (kind !== 'all' || !list || typeof list !== 'object')) continue;
+      lists[CATEGORY[key]] = Object.values(list).map(stash =>
+        ({ id: stash?.id, type: stash?.type, name: stash?.name, no: stash?.no, number: stash?.number }));
+    }
+    if (Object.keys(lists).length) sendCapture({ type: 'GBF_STASHES', lists });
   }
 
   // The gift box uses a separate ID series. Keep its identifiers as strings.

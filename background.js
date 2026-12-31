@@ -4,7 +4,8 @@
 //   2. Be the only writer of the roster: captures, imports and clears go
 //      through one queue
 //   3. Track scans and remove stale items, including confirmed crate pickups
-//   4. Fetch the gbf.wiki DB for the viewer, and refuse tables that would
+//   4. Keep the names of the stashes, apart from the roster
+//   5. Fetch the gbf.wiki DB for the viewer, and refuse tables that would
 //      empty the saved one
 //
 // Rule for everything here: keeping a stale item is acceptable, deleting an
@@ -21,6 +22,8 @@ const CRATE_ID_RE = /^crate:\d{1,20}$/;
 const PAGE_SIZE       = 20;    // inventory and stash lists
 const CRATE_PAGE_SIZE = 10;
 const MAX_PICKUP_IDS = 1000;
+const MAX_STASHES = 100;
+const MAX_STASH_NAME = 60;
 const SCAN_TTL_MS = 60 * 60 * 1000;
 
 // Fields of an imported item that must be numbers, and fields shown as text
@@ -106,6 +109,10 @@ async function handleMessage(msg, sender) {
     case 'GBF_CRATE_RECEIVED':
       if (!isFromGame(sender) || !isValidPickup(msg)) return refused;
       return enqueue(() => saveIfSyncing(msg, () => handlePickup(msg.ids)));
+
+    case 'GBF_STASHES':
+      if (!isFromGame(sender) || !isValidStashes(msg)) return refused;
+      return enqueue(() => saveIfSyncing(msg, () => saveStashes(msg.lists)));
 
     case 'GBF_SYNC':
       if (!isFromViewer(sender) || typeof msg.enabled !== 'boolean') return refused;
@@ -205,6 +212,12 @@ function isValidPickup(msg) {
   const { ids } = msg;
   return hasOnlyKeys(msg, ['type', 'ids', 'session']) && Array.isArray(ids)
     && ids.length > 0 && ids.length <= MAX_PICKUP_IDS && ids.every(isCrateId);
+}
+
+function isValidStashes(msg) {
+  return hasOnlyKeys(msg, ['type', 'lists', 'session']) && hasOnlyKeys(msg.lists, ['weapons', 'summons'])
+    && Object.keys(msg.lists).length > 0
+    && Object.values(msg.lists).every(list => Array.isArray(list) && list.length <= MAX_STASHES);
 }
 
 // ── Write queue ────────────────────────────────────────────────────────────
@@ -676,6 +689,36 @@ async function handleItems({ category, items, place = null, pagination, filtered
   if (merged.added) await countSession(merged.added);
 }
 
+// ── Stash names ────────────────────────────────────────────────────────────
+// What the game says about the stashes, by ID: their number on its screen, the
+// player's name for them and how many items they hold. For display only: it never
+// adds, moves or removes an item, and proves nothing about a list.
+function readStash(entry, type) {
+  if (!isRecord(entry) || (entry.type !== undefined && entry.type !== type)) return null;
+  const whole = value => typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value;
+  const [no, count] = [entry.no, entry.number].map(whole);
+  if (!isId(entry.id) || !/^\d{1,20}$/.test(entry.id) || !isCount(no) || no < 1 || !isCount(count) || !isText(entry.name)) return null;
+  const name = Array.from(String(entry.name).replace(/\s+/g, ' ').trim()).slice(0, MAX_STASH_NAME).join('').trim();
+  return [String(entry.id), { no, name, count }];
+}
+
+// Each list replaces what is saved for its category. One without a single usable
+// entry is no answer. Failing here loses no roster data: it is not a failed save.
+async function saveStashes(lists) {
+  const read = Object.entries(lists).flatMap(([category, list]) => {
+    const entries = list.filter(entry => entry?.id !== 0 && entry?.id !== '0');   // the inventory
+    const known   = entries.map(entry => readStash(entry, category.slice(0, -1))).filter(Boolean);
+    return entries.length && !known.length ? [] : [[category, Object.fromEntries(known)]];
+  });
+  if (!read.length) return;
+  try {
+    const { stashes } = await chrome.storage.local.get('stashes');
+    await chrome.storage.local.set({ stashes: { ...stashes, ...Object.fromEntries(read) } });
+  } catch (e) {
+    console.warn('[GBF Roster] Stash names not saved:', e.message);
+  }
+}
+
 // ── Session count ──────────────────────────────────────────────────────────
 // Items added since the browser started: session storage outlives a stop of the
 // service worker and is emptied when the browser closes.
@@ -804,6 +847,7 @@ async function clearStore() {
     summons:                [],
     scans:                  {},
     totals:                 {},
+    stashes:                {},
     pagination_characters:  {},
     pagination_weapons:     {},
     pagination_summons:     {},

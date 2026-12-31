@@ -698,7 +698,8 @@ function readStash(entry, type) {
   const whole = value => typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value;
   const [no, count] = [entry.no, entry.number].map(whole);
   if (!isId(entry.id) || !/^\d{1,20}$/.test(entry.id) || !isCount(no) || no < 1 || !isCount(count) || !isText(entry.name)) return null;
-  const name = Array.from(String(entry.name).replace(/\s+/g, ' ').trim()).slice(0, MAX_STASH_NAME).join('').trim();
+  const text = Array.from(String(entry.name).replace(/\s+/g, ' ').trim());
+  const name = text.length > MAX_STASH_NAME ? `${text.slice(0, MAX_STASH_NAME - 1).join('')}…` : text.join('');
   return [String(entry.id), { no, name, count }];
 }
 

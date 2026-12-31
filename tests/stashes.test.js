@@ -97,9 +97,10 @@ test('a name is plain text of a limited length', async () => {
   const html = '<img src=x onerror=alert(1)>';
   await page.browse(SCREEN, screen([
     stash('weapon', 1, { name: html }), stash('weapon', 2, { name: '😀'.repeat(200) }), stash('weapon', 3, { name: 2024 }),
+    stash('weapon', 4, { name: 'x'.repeat(60) }),
   ]));
   const names = Object.values(ext.data.stashes.weapons).map(s => s.name);
-  assert.deepEqual(names, [html, '😀'.repeat(60), '2024']);
+  assert.deepEqual(names, [html, `${'😀'.repeat(59)}…`, '2024', 'x'.repeat(60)]);
 });
 
 test('other methods, addresses and failed answers are ignored', async () => {

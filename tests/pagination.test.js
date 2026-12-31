@@ -66,16 +66,40 @@ test('strings of digits work as numbers', async () => {
   assert.deepStrictEqual(stored(ext), sorted(left));
 });
 
-test('a missing or zero page number is the page asked for', async () => {
-  for (const current of [undefined, null, '', 0, '0']) {
+test('a missing page number is the page asked for', async () => {
+  const { ext, page } = await scanned();
+  const left = INVENTORY.slice(1);
+
+  await browseInventory(page, 'weapon', left, [1, 2], { current: undefined });
+  await page.browse(stashPath('weapon', '1', 1), listPage('weapon', [], 1, { current: undefined }));
+
+  assert.deepStrictEqual(stored(ext), sorted(left));
+});
+
+test('any other page number removes nothing, and the items of its page are saved', async () => {
+  for (const current of [null, '', 0, '0', -1, 1.5, 3, '3', 1000]) {
     const { ext, page } = await scanned();
-    const left = INVENTORY.slice(1);
+    const left = ['fresh', ...INVENTORY.slice(2)];
 
-    for (const n of [1, 2]) {
-      await page.browse(inventoryPath('weapon', n), listPage('weapon', left, n, { current }));
-    }
+    await browseInventory(page, 'weapon', left, [1, 2], { current });
+    await browseStash(page, 'weapon', '1', ['b'], [1], { current });
+    await browseStash(page, 'weapon', '1', [], [1], { current });
 
-    assert.deepStrictEqual(stored(ext), sorted([...left, ...BOXED]), JSON.stringify(current));
+    assert.deepStrictEqual(stored(ext), sorted([...ALL, 'fresh', 'b']), JSON.stringify(current));
+  }
+});
+
+test('a rarity filter of an unknown kind is no proof of an unfiltered list', async () => {
+  for (const rarity of [false, true, [], {}, ' ', '00', 'none', 4, '4']) {
+    const { ext, page } = await scanned();
+    await browseInventory(page, 'weapon', ['w1', 'fresh'], [1], { options: { rarity } });
+    await browseStash(page, 'weapon', '1', [], [1], { options: { rarity } });
+    assert.deepStrictEqual(stored(ext), sorted([...ALL, 'fresh']), JSON.stringify(rarity));
+  }
+  for (const rarity of [undefined, null, '', 0, '0']) {
+    const { ext, page } = await scanned();
+    await browseStash(page, 'weapon', '1', [], [1], { options: { rarity } });
+    assert.deepStrictEqual(stored(ext), sorted(INVENTORY), JSON.stringify(rarity));
   }
 });
 

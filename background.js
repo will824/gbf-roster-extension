@@ -339,8 +339,8 @@ function mergeCopies(category, a, b) {
   for (const [field, value] of Object.entries(newer)) {
     if (merged[field] === undefined || !saysNothing(field, value)) merged[field] = value;
   }
-  merged.place = [newer, older].map(placeOf).find(place => place !== 'inventory') || 'inventory';
-  return merged;
+  const place = [newer, older].map(placeOf).find(place => place !== 'inventory') || newer.place || older.place;
+  return place ? { ...merged, place } : merged;
 }
 
 // The saved items with their IDs as text, each item once. Earlier versions could
@@ -384,8 +384,10 @@ function newItem(category, item, place) {
 // Add or update captured items. An item has only the fields its page gave, and
 // only those change on a known one. `place` is null for pages that show owned items
 // without saying where they are kept: those never change a known item's place.
+// `moved` has the places whose list an item was seen to leave or to join.
 function upsertItems(category, stored, incoming, place, now) {
   const items = [...stored];
+  const moved = new Set();
   const index = new Map(items.map((item, i) => [item.instance_id, i]));
   let added = 0;
 
@@ -397,19 +399,20 @@ function upsertItems(category, stored, incoming, place, now) {
       const fresh = newItem(category, item, place);
       if (!fresh) return;
       index.set(item.instance_id, items.length);
-      items.push({ ...fresh, place: place || 'inventory', last_seen: now });
+      items.push({ ...fresh, ...(place && { place }), last_seen: now });
       added++;
     } else {
-      items[i] = {
-        ...items[i],
-        ...item,
-        place:     place || placeOf(items[i]),
-        last_seen: now,
-      };
+      const from = placeOf(items[i]);
+      if (place && place !== from) {
+        moved.add(from);
+        // An item without a place was perhaps in this one all the time
+        if (items[i].place) moved.add(place);
+      }
+      items[i] = { ...items[i], ...item, ...(place && { place }), last_seen: now };
     }
   });
 
-  return { items, added };
+  return { items, added, moved };
 }
 
 // The scan of one category and place after an unfiltered list page, or null
@@ -484,7 +487,6 @@ function isConsistent(place, { current, last, count }, items) {
   const size = crate ? CRATE_PAGE_SIZE : PAGE_SIZE;
   if (last !== Math.ceil(count / size) || current < 1 || current > last) return false;
   const expected = Math.min(size, count - (current - 1) * size);
-  if (!crate) return items.length <= expected;
   return items.length === expected && new Set(items.map(item => item.instance_id)).size === expected;
 }
 
@@ -571,6 +573,16 @@ async function handleItems({ category, items, place = null, pagination, filtered
   let list = merged.items;
   const update = {};
 
+  // An item that changed its place may have shifted the pages seen before, in
+  // the list it left and in the one it joined
+  const scans = { ...res.scans };
+  for (const from of merged.moved) {
+    const key = `${category}/${from}`;
+    if (!scans[key] || scans[key].completed_at) continue;
+    delete scans[key];
+    update.scans = scans;
+  }
+
   // Mixed crate pages and pages without a known place have no pagination.
   if (place && pagination) {
     update[`pagination_${category}`] = { ...pagination, place, filtered: !!filtered };
@@ -580,7 +592,6 @@ async function handleItems({ category, items, place = null, pagination, filtered
   if (place && pagination && !filtered) {
     const { count } = pagination;
     const key      = `${category}/${place}`;
-    const scans    = { ...res.scans };
     const totals   = { ...res.totals, [category]: { ...res.totals?.[category] } };
     const consistent = isConsistent(place, pagination, items);
     if (consistent) totals[category][place] = count;
@@ -665,8 +676,9 @@ function readItem(item, category) {
     evolution:   item.evolution ?? 0,
     instance_id: String(item.instance_id),
     master_id:   String(item.master_id),
-    place: typeof item.place === 'string' && PLACE_RE.test(item.place) ? item.place : 'inventory',
   };
+  // Files from before places existed have none: nobody knows it until its list is seen
+  if (typeof clean.place !== 'string' || !PLACE_RE.test(clean.place)) delete clean.place;
   for (const field of NUMBER_FIELDS) {
     if (!(field in clean)) continue;
     const n = isText(clean[field]) ? Number(clean[field]) : 0;

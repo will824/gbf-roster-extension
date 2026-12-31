@@ -155,7 +155,7 @@ for (const [route, [kind, category]] of Object.entries(OWNED)) {
     await page.browse(route, listPage(kind, listed, 1));
     await page.browse(route, listPage(kind, [], 1));
 
-    assert.deepStrictEqual(places(), { ...before, fresh: 'inventory' });
+    assert.deepStrictEqual(places(), { ...before, fresh: undefined });
     assert.strictEqual(ext.data[category].find(i => i.instance_id === 'kept').last_seen, ext.clock.now);
     assert.strictEqual(ext.data.scans[`${category}/inventory`].start, ext.clock.now - MINUTE);
   });

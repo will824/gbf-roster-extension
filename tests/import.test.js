@@ -36,8 +36,8 @@ test('usable items are added and the others counted', async () => {
   assert.deepStrictEqual(ext.data.weapons, [
     { instance_id: 'mine', master_id: '10', level: 5 },
     { level: 0, evolution: 0, instance_id: 'boxed', master_id: '10', place: 'stash:2' },
-    { level: 0, evolution: 0, instance_id: 'odd', master_id: '10', place: 'inventory' },
-    { level: 0, evolution: 0, instance_id: '7', master_id: '1040000000', place: 'inventory' },
+    { level: 0, evolution: 0, instance_id: 'odd', master_id: '10' },
+    { level: 0, evolution: 0, instance_id: '7', master_id: '1040000000' },
   ]);
   assert.strictEqual(ext.data.summons.length, 1);
   assert.strictEqual(ext.data.characters, undefined);
@@ -52,7 +52,7 @@ test('numeric fields become finite numbers or 0, text fields hold no objects', a
   })] }));
 
   assert.deepStrictEqual(ext.data.weapons[0], {
-    instance_id: 'a', master_id: '10', place: 'inventory',
+    instance_id: 'a', master_id: '10',
     level: 150, evolution: 0, phase: 0, bonus_attack: 99, quality: 0,
     skill_level: '15', element: '', rarity: '', name_from_elsewhere: 'kept',
   });
@@ -148,7 +148,7 @@ test('a value that is not text or a number never stops an import', async () => {
 
   assert.deepStrictEqual(answer, { ok: true, added: 2, existing: 0, skipped: 2, ignored: [] });
   assert.deepStrictEqual(ext.data.weapons[0], {
-    instance_id: 'a', master_id: '10', place: 'inventory',
+    instance_id: 'a', master_id: '10',
     level: 0, evolution: 0, phase: 0, last_seen: 0, rarity: '', group: '',
   });
 });

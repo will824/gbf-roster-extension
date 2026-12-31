@@ -92,7 +92,7 @@ test('all pages seen but fewer IDs than the total deletes nothing', async () => 
   }
 
   assert.deepStrictEqual(stored(ext), sorted(ALL));
-  assert.strictEqual(ext.data.scans['weapons/inventory'].completed_at, 0);
+  assert.strictEqual(ext.data.scans['weapons/inventory'], undefined);
 });
 
 test('enough IDs without every page deletes nothing', async () => {

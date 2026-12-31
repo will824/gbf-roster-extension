@@ -150,9 +150,9 @@
     };
     const filtered = isFilterActive(data.options);
 
-    // An empty list matters only when the game says the whole list is empty.
-    const saysEmpty = data.list.length === 0 && !filtered && pagination.count === 0;
-    if (!data.list.length && !saysEmpty) return;
+    // Without a filter an empty list says that the whole list is empty, or, with
+    // numbers that do not fit, that the scan must end.
+    if (!data.list.length && filtered) return;
 
     sendItems({ category, items, place, pagination, filtered });
   }
@@ -175,7 +175,9 @@
   }
 
   function handleCratePage({ category, place, page, filtered }, { list, count, last }) {
-    if (!Array.isArray(list) || list.length > CRATE_PAGE_SIZE) return;
+    if (!Array.isArray(list)) return;
+    // More gifts than a page has: none is used, and without numbers the scan ends
+    if (list.length > CRATE_PAGE_SIZE) [list, count, last] = [[], null, null];
     const groups = { weapons: [], summons: [] };
     for (const gift of list) {
       const kind = giftId(gift?.item_kind_id);
@@ -234,11 +236,9 @@
   }
 
   // The page a list response is for: the one asked for, or null when the response
-  // names another one or something unreadable. It may give none (or 0).
+  // names another one or something unreadable. It may leave the number out.
   function toPage(value, asked) {
-    if (value === undefined || value === null || value === '') return asked;
-    const n = toCount(value);
-    return n === 0 || n === asked ? asked : null;
+    return value === undefined || toCount(value) === asked ? asked : null;
   }
 
   // Returns true if a meaningful in-game filter is active.
@@ -246,14 +246,14 @@
   // options.filter: object of bitmask strings keyed by index.
   //   Without a filter every value is "000...", 0 or an empty list.
   //   Any other value, an empty string included, may be a filter.
-  // options.rarity: '1'=N, '2'=R, '3'=SR, '4'=SSR; '' / absent = no rarity filter.
+  // options.rarity: '1'=N, '2'=R, '3'=SR, '4'=SSR; 0, '' / absent = no rarity filter.
   // Every inventory and stash page has a filter object with keys: without one
   // there is no telling whether the list is filtered, so it counts as filtered.
   function isFilterActive(options) {
     const f = options?.filter;
     if (!f || typeof f !== 'object' || Array.isArray(f) || !Object.keys(f).length) return true;
     // Rarity filter
-    if (options.rarity && options.rarity !== '0' && options.rarity !== '') return true;
+    if (![undefined, null, '', '0', 0].includes(options.rarity)) return true;
     return !Object.values(f).every(v =>
       v === 0 || (typeof v === 'string' && /^0+$/.test(v)) || (Array.isArray(v) && !v.length));
   }

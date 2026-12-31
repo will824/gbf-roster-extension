@@ -4,7 +4,7 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { createExtension, createPage } = require('./harness');
+const { createExtension, createPage, VIEWER_SENDER } = require('./harness');
 const { NO_FILTER, ids, listPage, entry, inventoryPath, stashPath } = require('./game');
 
 const MINUTE = 60 * 1000;
@@ -241,8 +241,7 @@ for (const [name, place] of Object.entries(PLACES)) {
       await place.open(page, one, 1, change);
       assert.equal(stored(ext).length, all.length, JSON.stringify(change));
       assert.ok(!current()?.completed_at, JSON.stringify(change));
-      // a page with a row too few is short, its total may still be right
-      if (change.count !== 2) assert.equal(total(), all.length, `${JSON.stringify(change)} gave a total`);
+      assert.equal(total(), all.length, `${JSON.stringify(change)} gave a total`);
     }
     // more rows than a page has
     const crowd = place.make(1, place.size + 1);
@@ -290,10 +289,139 @@ for (const name of ['inventory', 'stash']) {
   });
 }
 
+// ── An item seen in another place ────────────────────────────────────────────
+
+for (const [from, to] of [['inventory', 'stash'], ['stash', 'inventory']]) {
+  const [left, joined] = [PLACES[from], PLACES[to]];
+
+  // Page 1 of the list is seen; then one of its items is exchanged for another, and an
+  // item of page 2 takes its place on page 1. The number of items stays the same.
+  const setup = async () => {
+    const run = await scanned(left, 3);
+    const { all } = run;
+    const now = [...without(all, all[0]), left.make(900, 900)[0]];
+    await left.open(run.page, all, 1);
+    return { ...run, now, shifted: all[left.size], gone: all[0] };
+  };
+
+  for (const [what, show] of Object.entries({
+    'a list page': (page, id) => joined.open(page, [id], 1),
+    'a filtered page': (page, id) => joined.open(page, [id], 1, { filter: { ...NO_FILTER, 6: '100000' } }),
+    'a contradictory page': (page, id) => joined.open(page, [id], 1, { count: 7 }),
+  })) {
+    test(`${from}: ${what} of the ${to} that shows one of its items ends the scan`, async () => {
+      const { ext, page, all, now, shifted, gone, has, scan: current } = await setup();
+      await show(createPage(ext), gone);
+      assert.equal(current(), undefined);
+      await scan(left, page, now, [2, 3]);
+      assert.ok(has(shifted), 'an owned item was removed');
+      all.forEach(id => assert.ok(has(id)));
+
+      // the next one is as good as any
+      ext.clock.now += MINUTE;
+      const later = without(now, now[4]);
+      await scan(left, page, later);
+      assert.deepEqual(stored(ext), sorted([...later, gone]));
+      assert.ok(current().completed_at);
+    });
+  }
+
+  test(`${to}: an item that joins from the ${from} ends the scan, and page 1 starts another`, async () => {
+    const { ext, page, all, scan: current } = await scanned(joined, 3);
+    const [one, two] = left.make(800, 801);
+    await scan(left, page, [one, two]);
+    ext.clock.now += MINUTE;
+
+    await joined.open(page, all, 1);
+    await joined.open(page, [...all.slice(0, -1), one], 3);
+    assert.equal(current(), undefined);
+
+    ext.clock.now += MINUTE;
+    const now = [two, ...without(all, all[2], all[3]), one];
+    await joined.open(page, now, 1);
+    assert.deepEqual(current().pages, [1]);
+    await scan(joined, page, now, [3, 2]);
+    assert.deepEqual(stored(ext), sorted(now));
+  });
+}
+
+test('a finished scan stays finished when an item moves, and other lists are left alone', async () => {
+  const { ext, page, all, scan: current } = await scanned(PLACES.inventory, 2);
+  await page.browse(stashPath('weapon', '8', 1), listPage('weapon', ids('z', 1, 30), 1));
+  await PLACES.stash.open(page, [all[0]], 1);
+  assert.ok(current().completed_at);
+  assert.equal(ext.data.scans['weapons/stash:8'].completed_at, 0);
+  // seen on a page that does not say where, an item has not moved
+  await page.browse('/party/weapon/1', listPage('weapon', ['z1'], 1));
+  assert.ok(ext.data.scans['weapons/stash:8']);
+});
+
+test('items whose place was never known do not end the scan of the list they are found on', async () => {
+  const all = ids('old', 1, 57);
+  const weapons = [...all, 'gone'].map(instance_id => ({ instance_id, master_id: '1040000000', last_seen: 1 }));
+  const viaImport = async () => {
+    const ext = createExtension();
+    await ext.send({ type: 'GBF_IMPORT', data: { weapons } }, VIEWER_SENDER);
+    return ext;
+  };
+  const viaParty = async () => {
+    const ext = createExtension();
+    await createPage(ext).browse('/party/weapon/1', { list: [...all, 'gone'].map(id => entry('weapon', id)) });
+    return ext;
+  };
+  for (const make of [() => createExtension({ weapons }), viaImport, viaParty]) {
+    for (const name of ['stash', 'inventory']) {
+      const ext = await make();
+      ext.clock.now += MINUTE;
+      await scan(PLACES[name], createPage(ext), all, [1, 3, 2]);
+      assert.ok(ext.data.scans[PLACES[name].key].completed_at, name);
+      assert.deepEqual(stored(ext), sorted(name === 'stash' ? [...all, 'gone'] : all));
+    }
+  }
+});
+
+// ── Empty and overfull answers ─────────────────────────────────────────────
+
+for (const [name, place] of Object.entries(PLACES)) {
+  test(`${name}: an answer without its rows, or with too many, ends the scan`, async () => {
+    const rowsOf = all => (name === 'crate' ? all.map(gift) : all.map(id => entry('weapon', id)));
+    const total = 3 * place.size - 3;
+    for (const [what, n, change] of [
+      ['no rows of page 1', 1, { list: [] }],
+      ['no rows of page 2', 2, { list: [] }],
+      ['no rows and no numbers', 1, { list: [], count: undefined, last: undefined }],
+      ['no rows and a total of 0 beside three pages', 1, { list: [], count: 0, last: 3 }],
+      ['half of the rows', 2, { list: rowsOf(place.make(1, place.size / 2)) }],
+      ['a row too many', 1, { list: rowsOf(place.make(1, place.size + 1)) }],
+    ]) {
+      const { ext, page, all, scan: current } = await scanned(place, 3);
+      assert.equal(all.length, total);
+      const fresh = place.make(900, 900);
+      await place.open(page, all, 1);
+      assert.equal(current().completed_at, 0);
+
+      await place.open(page, all, n, change);
+      assert.equal(current(), undefined, what);
+      await scan(place, page, [...without(all, all[place.size]), ...fresh], [2, 3]);
+      all.forEach(id => assert.ok(stored(ext).includes(place.id(id)), what));
+      assert.ok(!current()?.completed_at);
+    }
+  });
+}
+
+test('an empty filtered page leaves the scan alone', async () => {
+  const { ext, page, all } = await scanned(PLACES.inventory, 2);
+  const left = without(all, all[3]);
+  await PLACES.inventory.open(page, left, 1);
+  await PLACES.inventory.open(page, [], 1, { filter: { ...NO_FILTER, 6: '100000' } });
+  await PLACES.inventory.open(page, left, 2);
+  assert.deepEqual(stored(ext), sorted(left));
+});
+
 test('a stash is emptied by a consistent empty answer only', async () => {
   const place = PLACES.stash;
   const empty = [
-    { last: 0 }, { last: 1 }, { last: '0', count: '0' }, { last: '1', count: '0', current: '1' }, { current: undefined }, { current: 0 },
+    { last: 0 }, { last: 1 }, { last: '0', count: '0' }, { last: '1', count: '0', current: '1' }, { current: undefined },
   ];
   for (const change of empty) {
     const { ext, page } = await scanned(place, 1);

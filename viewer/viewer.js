@@ -142,8 +142,18 @@ function ingestDBData(key, data) {
   }
 }
 
-// Fill in the element of items that lack it, from the loaded DB. In memory only:
-// background.js is the only writer of the roster.
+// Use a saved table, unless it is the one in use already
+const tableTime = {};   // category → when the table in use was saved
+function useTable(key, data, savedAt) {
+  if (savedAt !== undefined && savedAt === tableTime[key]) return false;
+  tableTime[key] = savedAt;
+  ingestDBData(key, data);
+  return true;
+}
+
+// For the export: the element of items that lack one, from the loaded DB. The
+// items on the page keep what was saved with them, and getElement() looks the
+// rest up each time, so that a new table takes effect.
 function fillElements(key, items) {
   items.forEach(item => {
     if (isRecord(item) && !item.element) {
@@ -180,8 +190,7 @@ async function loadDB() {
   Object.entries(DB_CACHE_KEYS).forEach(([key, cacheKey]) => {
     const entry = cached[cacheKey];
     if (entry?.data && Object.keys(entry.data).length > 0) {
-      ingestDBData(key, entry.data);
-      fillElements(key, roster[key]);
+      useTable(key, entry.data, entry.synced_at);
       console.log(`[DB] ${key}: loaded ${Object.keys(db[key]).length} entries from cache (synced ${formatAge(entry.synced_at)} ago)`);
     } else {
       missing.push(key);
@@ -209,15 +218,16 @@ async function syncDB(key, url, { silent = false } = {}) {
     if (!result.ok) throw new Error(result.error);
 
     const data = result.data;
+    const savedAt = Date.now();
+    tableTime[key] = savedAt;   // this page loads it below, not from the change
     try {
       await chrome.storage.local.set({
-        [DB_CACHE_KEYS[key]]: { data, synced_at: Date.now() },
+        [DB_CACHE_KEYS[key]]: { data, synced_at: savedAt },
       });
     } catch (e) {
       throw new Error(`could not save: ${e.message}`);
     }
     ingestDBData(key, data);
-    fillElements(key, roster[key]);
 
     const loaded = `${Object.keys(db[key]).length} entries${skippedRows(result.skipped)}`;
     console.log(`[DB] ${key}: synced ${loaded}`);
@@ -336,7 +346,6 @@ async function loadFromStorage() {
     weapons:    res.pagination_weapons    || {},
     summons:    res.pagination_summons    || {},
   };
-  Object.keys(roster).forEach(k => fillElements(k, roster[k]));
   updateSaveError();
   updateSession(session.session_added);
   updateStats();
@@ -385,6 +394,14 @@ chrome.storage.onChanged.addListener((changes, area) => {
     updateSaveError();
   }
 
+  // a table synced or imported in another viewer page
+  Object.entries(DB_CACHE_KEYS).forEach(([key, cacheKey]) => {
+    const entry = changes[cacheKey]?.newValue;
+    if (!entry?.data || !useTable(key, entry.data, entry.synced_at)) return;
+    if (key === activeTab) scheduleRedraw();
+    updateSyncPanel();
+  });
+
   const categories = ['characters', 'weapons', 'summons'];
   const rosterKeys = categories.filter(k => changes[k]);
   const scanKeys   = ['scans', 'totals', ...categories.flatMap(k => [`pagination_${k}`, `last_full_sync_${k}`])];
@@ -405,10 +422,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
     if (fullSync) lastFullSyncs[k] = fullSync.newValue || 0;
   });
 
-  rosterKeys.forEach(k => {
-    roster[k] = readItems(changes[k].newValue);
-    fillElements(k, roster[k]);   // newly-arrived items may have no element yet
-  });
+  rosterKeys.forEach(k => { roster[k] = readItems(changes[k].newValue); });
   if (rosterKeys.length) {
     showContent();
     updateStats();
@@ -1252,10 +1266,11 @@ async function importDatabase(data) {
     return;
   }
 
+  const tables = await chrome.storage.local.get(res.saved.map(key => DB_CACHE_KEYS[key]));
   let total = 0;
   res.saved.forEach(key => {
-    ingestDBData(key, data[key]);
-    fillElements(key, roster[key]);
+    const entry = tables[DB_CACHE_KEYS[key]];
+    useTable(key, entry?.data ?? data[key], entry?.synced_at);
     total += Object.keys(db[key]).length;
   });
   updateSyncPanel();

@@ -143,7 +143,8 @@ const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(reso
 
 // Opens the viewer on `data` (chrome.storage.local). Pass the `localStorage` of
 // an earlier page to open it again.
-async function openViewer(data = {}, { localStorage = fakeLocalStorage() } = {}) {
+// `reply` answers the messages the page sends to background.js
+async function openViewer(data = {}, { localStorage = fakeLocalStorage(), reply = () => ({ ok: true }) } = {}) {
   const document = createDocument();
   const writes = [];          // what the page saves to chrome.storage.local
   const downloads = [];       // what the page offers as a file
@@ -174,7 +175,7 @@ async function openViewer(data = {}, { localStorage = fakeLocalStorage() } = {})
         session: { get: async () => ({}) },
         onChanged: { addListener: callback => { onChanged = callback; } },
       },
-      runtime: { sendMessage: async () => ({ ok: true }) },
+      runtime: { sendMessage: async message => reply(message) },
     },
   });
   vm.runInContext(fs.readFileSync(path.join(VIEWER, 'viewer.js'), 'utf8'), context, { filename: 'viewer/viewer.js' });

@@ -80,3 +80,32 @@ test('the open detail panel shows the item as it is now, and closes when it is g
   assert.equal(isOpen(ui), false);
   assert.equal(ui.get('app').classList.contains('detail-open'), false);
 });
+
+test('a changed database gives items its element and name, here and in other viewer pages', async () => {
+  const water = [{ id: '1', name: 'Tide Edge', element: 'Water' }, { id: '2', name: 'Tide Lance' }];
+  const shown = ui => ui.cards().map(c => c.querySelector('.card-name').textContent);
+
+  // another page synced: only the storage change arrives
+  const other = await open();
+  other.cards()[0].click();
+  other.change({ db_cache_weapons: { data: water, synced_at: 2 } });
+  assert.equal(shown(other)[0], 'Tide Edge');
+  assert.equal(other.find('.detail-name').textContent, 'Tide Edge');
+  assert.equal(row(other, 'Element'), 'water');
+  other.click('[data-el="water"]');
+  assert.equal(shown(other).filter(n => n === 'Tide Edge').length, 2);
+  assert.equal(other.get('live-badge').classList.contains('active'), false);
+
+  // this page synced
+  const ui = await open(data(), { reply: () => ({ ok: true, data: water }) });
+  ui.click('#sync-btn-weapons');
+  await ui.settle();
+  ui.click('[data-el="water"]');
+  assert.equal(shown(ui).filter(n => n === 'Tide Edge').length, 2);
+  assert.equal(ui.writes.some(w => 'weapons' in w), false, 'the viewer wrote the roster');
+
+  // the export carries the element as before
+  ui.click('#export-btn');
+  await ui.settle();
+  assert.deepEqual(ui.downloads.at(-1).weapons.map(w => w.element), ['water', 'water', 'water']);
+});

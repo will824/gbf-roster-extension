@@ -193,7 +193,7 @@ async function loadDB() {
   const errors = await Promise.all(missing.map(key => syncDB(key, DB_URLS[key], { silent: true })));
   const failed = missing.filter((_, i) => errors[i]);
   if (failed.length) {
-    showStatus(`❌ Could not download the ${failed.join(', ')} database: ${errors.find(Boolean)} — click Sync to try again`, 'error', 15000);
+    showStatus(`❌ Could not download the ${failed.join(', ')} database: ${errors.find(Boolean)} — open Database and click Sync to try again`, 'error', 15000);
   }
 }
 
@@ -340,6 +340,7 @@ function showContent() {
   const hasData = roster.characters.length || roster.weapons.length || roster.summons.length;
   document.getElementById('empty-state').style.display = hasData ? 'none' : '';
   document.getElementById('content').style.display     = hasData ? ''     : 'none';
+  if (!hasData) closeDetail();
 }
 
 // ── Sync toggle ───────────────────────────────────────────────────────────
@@ -545,8 +546,8 @@ function setPillPressed(pill, pressed) {
 
 document.querySelectorAll('.tab').forEach(btn => {
   btn.addEventListener('click', () => {
-    document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
+    document.querySelectorAll('.tab').forEach(b => setPillPressed(b, b === btn));
+    closeDetail();   // the panel shows an item of the tab being left
     activeTab = btn.dataset.tab;
     activeEl = activeEvo = activeSeries = activeType = activeRace = activeWeapon = activeRarity = 'all';
     activeSort = 'stars';
@@ -626,17 +627,12 @@ document.getElementById('sync-btn-summons').addEventListener('click',    () => s
 
 // ── Size toggle ─────────────────────────────────────────────────────────────
 let activeSize = 'full';
-document.getElementById('size-full').addEventListener('click', () => {
-  activeSize = 'full';
-  document.getElementById('size-full').classList.add('active');
-  document.getElementById('size-compact').classList.remove('active');
-  render();
-});
-document.getElementById('size-compact').addEventListener('click', () => {
-  activeSize = 'compact';
-  document.getElementById('size-compact').classList.add('active');
-  document.getElementById('size-full').classList.remove('active');
-  render();
+['full', 'compact'].forEach(size => {
+  document.getElementById(`size-${size}`).addEventListener('click', () => {
+    activeSize = size;
+    ['full', 'compact'].forEach(s => setPillPressed(document.getElementById(`size-${s}`), s === size));
+    render();
+  });
 });
 
 // ── Search ─────────────────────────────────────────────────────────────────
@@ -644,6 +640,39 @@ document.getElementById('search').addEventListener('input', e => {
   searchQuery = e.target.value.trim().toLowerCase();
   clearTimeout(searchTimeout);
   searchTimeout = setTimeout(render, SEARCH_DELAY_MS);
+});
+
+// ── Keeping the place in a long list ───────────────────────────────────────
+// Opening or closing the detail panel changes how many cards fit in a row. `anchor` is kept where it was on screen.
+function keepInPlace(anchor, change) {
+  const top = anchor?.getBoundingClientRect?.().top;
+  change();
+  if (top === undefined || !anchor.isConnected) return;
+  window.scrollBy(0, anchor.getBoundingClientRect().top - top);
+}
+
+const STICKY_HEIGHT = 120;   // header
+function inView(card) {
+  const box = card.getBoundingClientRect?.();
+  return !!box && box.bottom > STICKY_HEIGHT && box.top < window.innerHeight;
+}
+// At the top of the page there is no place to lose
+function firstVisibleCard() {
+  if (typeof window === 'undefined' || !window.scrollY) return null;
+  return Array.from(document.getElementById('grid').children).find(inView) || null;
+}
+
+// ── Database panel ─────────────────────────────────────────────────────────
+const dbButton = document.getElementById('db-btn');
+const dbPanel  = document.getElementById('sync-panel');
+const isDbOpen = () => dbButton.getAttribute('aria-expanded') === 'true';
+function setDbPanel(open) {
+  dbPanel.classList.toggle('hidden', !open);
+  dbButton.setAttribute('aria-expanded', String(open));
+}
+dbButton.addEventListener('click', () => setDbPanel(!isDbOpen()));
+document.addEventListener('click', e => {
+  if (isDbOpen() && !dbPanel.contains(e.target) && !dbButton.contains(e.target)) setDbPanel(false);
 });
 
 // ── Dynamic filter dropdowns ───────────────────────────────────────────────
@@ -670,6 +699,8 @@ function rebuildDynamicFilters() {
   document.getElementById('char-race-wrap').style.display   = isChar ? '' : 'none';
   document.getElementById('char-weapon-wrap').style.display = isChar ? '' : 'none';
   document.getElementById('ring-filter').style.display      = isChar ? '' : 'none';
+  document.getElementById('more-title').textContent =
+    isChar ? 'Type, race, speciality' : isWeapon ? 'Type and series' : 'Series';
 
   if (isChar) {
     activeType   = buildSelect('char-type-select',   collectUnique(items, i => getCharType(i.master_id)),   activeType,   'All Types');
@@ -761,9 +792,7 @@ function render() {
   updatePageInfo();
 
   if (!items.length) {
-    const none = makeEl('div', '', 'No items match the current filters.');
-    none.style.cssText = 'padding:40px;text-align:center;color:var(--text-dim);font-size:13px';
-    grid.replaceChildren(none);
+    grid.replaceChildren(makeEl('div', 'grid-none', 'No items match the current filters.'));
     return;
   }
 
@@ -777,9 +806,35 @@ const ELEMENTS = ['fire', 'water', 'earth', 'wind', 'light', 'dark'];
 const elementClass = element => ELEMENTS.includes(element) ? element : '';
 
 // ── Card ───────────────────────────────────────────────────────────────────
+// The element's gem, or nothing for an element the page does not know
+function makeGem(element) {
+  if (!elementClass(element)) return null;
+  const gem = makeEl('span', `gem ${element}`);
+  gem.title = capitalize(element);
+  return gem;
+}
+
+// Where an item is kept, as a label; the inventory has none
+function placeTag(item) {
+  if (isStashed(item)) return makeEl('span', 'tag stash', 'Stash');
+  if (!isCratePlace(item.place)) return null;
+  return makeEl('span', 'tag crate', item.number > 1 ? `Crate ×${item.number}` : 'Crate');
+}
+const useTag = item => item.is_used ? makeEl('span', 'tag used', 'In use') : null;
+
+// appendChild for a list in which some entries are missing
+function appendAll(parent, ...nodes) {
+  nodes.forEach(node => { if (node) parent.appendChild(node); });
+  return parent;
+}
+
+let detailFor = null;   // the item in the detail panel, as "<type>/<instance ID>"
+const detailKey = (type, item) => `${type}/${idText(item.instance_id)}`;
+
 function makeCard(item, type) {
-  const card = document.createElement('div');
-  card.className = `card ${elementClass(getElement(type, item))}`;
+  const element = getElement(type, item);
+  const card = makeEl('div', `card ${elementClass(element)}`);
+  if (detailFor === detailKey(type, item)) card.classList.add('selected');
   const crate = isCratePlace(item.place);
 
   let imgSrc;
@@ -787,6 +842,7 @@ function makeCard(item, type) {
   else if (type === 'weapons') imgSrc = weaponImg(item.image_id || item.master_id);
   else imgSrc = summonImg(crate ? item.image_id || item.master_id : item.master_id);
 
+  const pic = makeEl('div', 'card-pic');
   const img = document.createElement('img');
   img.className = 'card-img';
   img.loading = 'lazy';   // before src, or the request has already started
@@ -794,34 +850,42 @@ function makeCard(item, type) {
   img.alt = getName(type, item.master_id) || item.master_id;
   img.onerror = function () {
     this.style.display = 'none';
-    const fb = document.createElement('div');
-    fb.className = 'card-img-fallback';
-    fb.textContent = getName(type, item.master_id) || item.master_id;
-    card.insertBefore(fb, card.firstChild);
+    const fb = makeEl('div', 'card-img-fallback', getName(type, item.master_id) || item.master_id);
+    pic.insertBefore(fb, pic.firstChild);
   };
-  card.appendChild(img);
+  appendAll(pic, img, makeGem(element), useTag(item), placeTag(item));
+  card.appendChild(pic);
 
-  if (item.is_used) {
-    const dot = document.createElement('div');
-    dot.className = 'in-use-dot';
-    card.appendChild(dot);
-  }
-
-  const info    = document.createElement('div');
-  info.className = 'card-info';
+  const info    = makeEl('div', 'card-info');
   const name    = getName(type, item.master_id);
   const charType = type === 'characters' ? getCharType(item.master_id) : null;
   const series  = getSeries(type, item.master_id);
 
-  if (name) info.appendChild(makeEl('div', 'card-name', name));
-  if (charType || series) info.appendChild(makeEl('div', 'card-series', charType || series));
+  if (name) {
+    const label = makeEl('div', 'card-name', name);
+    label.title = name;   // a long name is cut short on the card
+    info.appendChild(label);
+  }
+
+  const kind = makeEl('div', 'card-line');
+  const group = makeEl('span', 'card-series', charType || series || '');
+  group.title = charType || series || '';
+  kind.appendChild(group);
+  // a weapon's phase is one of its badges; the others have it here only
+  const phase = item.phase && type !== 'weapons' ? ' · P' + item.phase : '';
+  kind.appendChild(crate
+    ? makeEl('span', 'card-level none', 'No level yet')
+    : makeEl('span', 'card-level', `Lv ${item.level}${phase}`));
+  info.appendChild(kind);
+
+  const marks = makeEl('div', 'card-line marks');
   if (!crate) {
     // repeat() throws on a negative count, so an odd uncap must not reach it
     const evoNum = Math.min(6, Math.max(0, Math.trunc(item.evolution) || 0));
     const evoClass = evoNum >= 6 ? 'evo6' : evoNum >= 5 ? 'evo5' : 'evo4';
-    const evoStars = '★'.repeat(evoNum) + '☆'.repeat(6 - evoNum);
-    info.appendChild(makeEl('div', `card-evo ${evoClass}`, evoStars));
-    info.appendChild(makeEl('div', 'card-level', `Lv ${item.level}${item.phase ? ' · P' + item.phase : ''}`));
+    const stars = makeEl('span', `card-evo ${evoClass}`, '★'.repeat(evoNum));
+    stars.appendChild(makeEl('i', '', '☆'.repeat(6 - evoNum)));
+    marks.appendChild(stars);
   }
 
   const badges = makeEl('div', 'card-badges');
@@ -841,19 +905,15 @@ function makeCard(item, type) {
     if (item.quality > 0) badge('quality', `Q${item.quality}`);
     if (item.is_mypage)   badge('mypage', 'Main');
   }
-  if (isStashed(item)) badge('stash', 'Stash');
-  if (crate) {
-    badge('crate', 'Crate');
-    if (item.number > 1) badge('quantity', `×${item.number}`);
-  }
-  info.appendChild(badges);
+  marks.appendChild(badges);
+  info.appendChild(marks);
   card.appendChild(info);
-  card.addEventListener('click', () => showDetail(item, type, imgSrc));
+  card.addEventListener('click', () => showDetail(item, type, imgSrc, card));
   return card;
 }
 
 // ── Detail panel ───────────────────────────────────────────────────────────
-function showDetail(item, type, imgSrc) {
+function showDetail(item, type, imgSrc, card) {
   // An image that fails to load gives way to the name, as on the cards
   const img  = document.getElementById('detail-img');
   const wrap = img.parentElement;
@@ -864,8 +924,17 @@ function showDetail(item, type, imgSrc) {
     wrap.prepend(makeEl('div', 'card-img-fallback', getName(type, item.master_id) || item.master_id));
   };
   img.src = imgSrc;
-  document.getElementById('detail-panel').classList.add('open');
-  document.getElementById('detail-overlay').classList.add('open');
+  // The panel stands beside the list, which stays in use: the next card clicked
+  // takes it over
+  detailFor = detailKey(type, item);
+  const panel = document.getElementById('detail-panel');
+  keepInPlace(card, () => {
+    document.querySelector('.card.selected')?.classList.remove('selected');
+    card.classList.add('selected');
+    panel.classList.add('open');
+    document.getElementById('app').classList.add('detail-open');
+  });
+  panel.scrollTop = 0;
 
   const name    = getName(type, item.master_id);
   const series  = getSeries(type, item.master_id);
@@ -942,7 +1011,16 @@ function showDetail(item, type, imgSrc) {
   const body = document.getElementById('detail-body');
   body.replaceChildren(makeEl('div', 'detail-id', type.slice(0, -1).toUpperCase()));
   if (name) body.appendChild(makeEl('div', 'detail-name', name));
-  body.appendChild(makeEl('div', `detail-element ${elementClass(item.element)}`, item.element || '—'));
+  const elementLine = appendAll(makeEl('div', `detail-element ${elementClass(item.element)}`),
+    makeGem(item.element), makeEl('span', 'element-name', item.element || '—'), useTag(item), placeTag(item));
+  body.appendChild(elementLine);
+  if (wikiUrl) {
+    const link = makeEl('a', 'wiki-link', 'Wiki Page ↗');
+    link.href = wikiUrl;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    elementLine.appendChild(link);
+  }
 
   const addRow = (label, value) => {
     const row = makeEl('div', 'detail-row');
@@ -951,17 +1029,10 @@ function showDetail(item, type, imgSrc) {
     body.appendChild(row);
     return val;
   };
-  if (wikiUrl) {
-    const link = makeEl('a', 'wiki-link', 'Wiki Page ↗');
-    link.href = wikiUrl;
-    link.target = '_blank';
-    link.rel = 'noopener noreferrer';
-    addRow('Wiki').appendChild(link);
-  }
   rows.forEach(([label, value]) => addRow(label, value));
   if (type === 'weapons' && item.skill1) {
     [item.skill1, item.skill2, item.skill3].forEach((skill, i) => {
-      if (skill) addRow(`Skill ${i + 1}`, skill).style.fontSize = '10px';
+      if (skill) addRow(`Skill ${i + 1}`, skill).className = 'value skill';
     });
   }
   if (type === 'weapons' && Array.isArray(item.augment) && item.augment.length) {
@@ -972,11 +1043,23 @@ function showDetail(item, type, imgSrc) {
 }
 
 document.getElementById('detail-close').addEventListener('click', closeDetail);
-document.getElementById('detail-overlay').addEventListener('click', closeDetail);
-document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDetail(); });
+// Escape closes what is on top
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if (!isDbOpen()) { closeDetail(); return; }
+  const inside = dbPanel.contains(document.activeElement);
+  setDbPanel(false);
+  if (inside) dbButton.focus();
+});
 function closeDetail() {
-  document.getElementById('detail-panel').classList.remove('open');
-  document.getElementById('detail-overlay').classList.remove('open');
+  if (!detailFor) return;
+  detailFor = null;
+  const card = document.querySelector('.card.selected');
+  keepInPlace(card && inView(card) ? card : firstVisibleCard(), () => {
+    card?.classList.remove('selected');
+    document.getElementById('detail-panel').classList.remove('open');
+    document.getElementById('app').classList.remove('detail-open');
+  });
 }
 
 // ── Import / Export / Clear ────────────────────────────────────────────────

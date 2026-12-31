@@ -34,6 +34,7 @@
     if (origin !== window.location.origin) return null;   // not the game
     let m;
     if (method === 'POST' && path === '/present/receive') return { cratePickup: true };
+    if (method === 'POST' && /^\/present\/(term_)?receive_all$/.test(path)) return { cratePickup: true, all: true };
     if (method === 'GET') {
       m = path.match(/^\/present\/(list)\/([012])\/(\d+(?:_\d+)*)\/([1-9]\d*)(?:\/0)?$/)
         || path.match(/^\/present\/(term)\/([012])\/(\d+(?:_\d+)*)\/([1-9]\d*)\/0\/0$/);
@@ -123,7 +124,7 @@
     if (!isCurrent(sent)) return;   // paused while the body was read
     if (!/^[ \t\r\n]*\{/.test(text)) return;
     const data = JSON.parse(text);
-    if (route.cratePickup) return handlePickup(data);
+    if (route.cratePickup) return handlePickup(data, route.all);
     if (route.crate) return handleCratePage(route, data);
     if (!Array.isArray(data.list)) return;
 
@@ -209,8 +210,12 @@
     sendItems({ category, items, place, pagination, filtered });
   }
 
-  function handlePickup({ presents, already_received, expired_present }) {
-    if (![already_received, expired_present].every(list => Array.isArray(list) && !list.length)) return;
+  // "Receive all" always answers with a list of gifts, and leaves out a list of
+  // gifts it could not hand over when that crate has none.
+  function handlePickup({ presents, already_received, expired_present }, all) {
+    const refused = [already_received, expired_present].filter(list => !all || list !== undefined);
+    if (!refused.every(list => Array.isArray(list) && !list.length)) return;
+    if (all && !Array.isArray(presents)) return;
     const gifts = Array.isArray(presents) ? presents : [presents];
     if (gifts.length > MAX_PICKUP_IDS) return;
     const ids = new Set();

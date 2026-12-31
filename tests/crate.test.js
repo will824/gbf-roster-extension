@@ -70,7 +70,7 @@ test('non-list crate routes and incorrect methods or status are ignored', async 
     '/present/list/4/0/1/0', '/present/term/3/0/1/0/0', '/present/term/4/0/1/0/0',
     '/present/list/1/0/0', '/present/list/1/0/1/1', '/present/list/1//1',
     '/present/term/1/0/1/0', '/present/term/1/0/1/0/1', '/present/list/1/0/1/0/0',
-    '/present/list/1/0/1/extra', '/present/receive_all', '/present/receive/1',
+    '/present/list/1/0/1/extra', '/present/receive_all', '/present/term_receive_all', '/present/receive/1',
     '//example.test/present/list/1/0/1',
   ]) {
     await page.browse(path, { ...crateList([gift(2)]), ...receive(gift(1)) });
@@ -214,6 +214,76 @@ test('unrecognized or unsuccessful pickups remove nothing', async () => {
   assert.deepEqual(page.sent, []);
   await pickup(page, gift(1));
   assert.deepEqual(ids(ext), ['crate:2']);
+});
+
+// ── Receive all ────────────────────────────────────────────────────────────
+
+// As recorded in the game: the gifts are always a list, every kind is mixed in, and
+// the ordinary crate leaves `expired_present` out.
+const RECEIVE_ALL = {
+  '/present/receive_all': presents => ({ skins: [], duplicate_key: [], already_received: [], presents }),
+  '/present/term_receive_all': presents => ({
+    skins: [], duplicate_key: [], already_received: [], expired_present: [], presents,
+  }),
+};
+const other = (id, kind, extra) => ({
+  id: String(id), user_id: '1', message_id: '1', general_index: '0', item_kind_id: String(kind), item_id: '1',
+  number: '1', received_at: '1', ...extra,
+});
+const { item_id, ...noItem } = other(24, 9);
+const MIXED = [
+  other(20, 4), other(21, 7, { item_id: null }), gift(1), other(22, 8, { item_id: '' }), gift(2, 2),
+  other(23, 55, { item_id: 'a_b' }), noItem, gift(3), other(25, 10, { item_id: { a: 1 } }),
+];
+
+for (const [path, answer] of Object.entries(RECEIVE_ALL)) {
+  test(`${path} removes the weapons and summons among other gifts`, async () => {
+    for (const via of ['browse', 'browseXHR']) {
+      const ext = createExtension({
+        weapons: [bag, stash, saved(1), saved(3, TERM), saved(4), saved(20)], summons: [saved(2), saved(5)],
+      });
+      const page = createPage(ext);
+      await page[via](path, answer(MIXED), { method: 'POST' });
+      assert.deepEqual(page.sent, [{ type: 'GBF_CRATE_RECEIVED', ids: ['crate:1', 'crate:2', 'crate:3'], session: null }]);
+      assert.deepEqual(ext.data.weapons, [bag, stash, saved(4), saved(20)]);
+      assert.deepEqual(ids(ext, 'summons'), ['crate:5']);
+    }
+  });
+
+  test(`${path} without a weapon or summon, or not confirmed, removes nothing`, async () => {
+    const ext = createExtension({ weapons: [saved(1), saved(20)] });
+    const page = createPage(ext);
+    const whole = answer([gift(1)]);
+    const { presents, ...noGifts } = whole;
+    for (const body of [
+      answer([other(20, 4), noItem]), answer([]), noGifts, answer(gift(1)), answer(null),
+      ...[[gift(1)], null, false, {}, ''].flatMap(list => [
+        { ...whole, already_received: list }, { ...whole, expired_present: list },
+      ]),
+    ]) {
+      await page.browse(path, body, { method: 'POST' });
+      assert.deepEqual(page.sent, [], JSON.stringify(body).slice(0, 180));
+    }
+    await page.browse(path, whole, { method: 'POST', status: 500 });
+    await page.browse(path, whole, { method: 'GET' });
+    assert.deepEqual(page.sent, []);
+    // a list that is left out means none
+    await page.browse(path, { presents: [gift(1)] }, { method: 'POST' });
+    assert.deepEqual(ids(ext), ['crate:20']);
+  });
+}
+
+test('asking whether to receive all picks nothing up', async () => {
+  const ext = createExtension({ weapons: [saved(1)] });
+  const page = createPage(ext);
+  for (const path of [
+    '/present/receive_all_confirm/4/0/0', '/present/term_receive_all_confirm/4/0/0',
+    '/present/receive_all/1', '/present/term_receive',
+  ]) {
+    for (const method of ['GET', 'POST']) await page.browse(path, receive([gift(1)]), { method });
+  }
+  assert.deepEqual(page.sent, []);
+  assert.deepEqual(ids(ext), ['crate:1']);
 });
 
 test('pickups serialize with saves and late pages cannot restore a picked-up gift across worker restarts', async () => {

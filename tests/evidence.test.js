@@ -414,6 +414,7 @@ test('an empty filtered page leaves the scan alone', async () => {
   const left = without(all, all[3]);
   await PLACES.inventory.open(page, left, 1);
   await PLACES.inventory.open(page, [], 1, { filter: { ...NO_FILTER, 6: '100000' } });
+  assert.equal(page.sent.length, 3, 'it was sent on, with nothing to say');
   await PLACES.inventory.open(page, left, 2);
   assert.deepEqual(stored(ext), sorted(left));
 });

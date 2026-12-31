@@ -918,10 +918,15 @@ function makeCard(item, type) {
   img.alt = getName(type, item.master_id) || item.master_id;
   img.onerror = function () {
     this.style.display = 'none';
-    const fb = makeEl('div', 'card-img-fallback', getName(type, item.master_id) || item.master_id);
+    // the game's picture shows the element itself; without it, our gem does
+    const label = makeEl('span', 'fallback-name', getName(type, item.master_id) || item.master_id);
+    label.title = label.textContent;   // two lines at most
+    const fb = appendAll(makeEl('div', 'card-img-fallback'), makeGem(element), label);
     pic.insertBefore(fb, pic.firstChild);
   };
-  appendAll(pic, img, makeGem(element), useTag(item), placeTag(item));
+  pic.appendChild(img);
+  const labels = [useTag(item), placeTag(item)].filter(Boolean);
+  if (labels.length) pic.appendChild(appendAll(makeEl('div', 'card-tags'), ...labels));
   card.appendChild(pic);
 
   const info    = makeEl('div', 'card-info');

@@ -23,6 +23,7 @@ const open = async () => {
 };
 const card = (ui, name) => ui.cards().find(c => c.querySelector('.card-name').textContent === name);
 const texts = (node, selector) => node.querySelectorAll(selector).map(n => n.textContent);
+const cardGems = ui => ui.cards().flatMap(c => c.querySelectorAll('.gem'));
 const isOpen = ui => ui.get('detail-panel').classList.contains('open');
 
 test('cards label what is in use and where it is kept, and give a weapon phase once', async () => {
@@ -99,4 +100,38 @@ test('the Database button opens its panel; Escape and a click outside close it',
   assert.equal(ui.document.activeElement, button);
   ui.key('Escape');
   assert.equal(isOpen(ui), false);
+});
+
+// The game's picture has its own element icon, so ours would be a second one
+test('a card shows our element gem only when its picture cannot load', async () => {
+  const ui = await open();
+  const sword = card(ui, 'Ember <b>Edge</b>');
+  assert.equal(cardGems(ui).length, 0, 'a gem lies on a picture');
+
+  const img = sword.querySelector('.card-img');
+  img.onerror();
+  const fallback = sword.querySelector('.card-img-fallback');
+  assert.equal(fallback.querySelector('.gem.fire')?.title, 'Fire');
+  assert.equal(fallback.textContent, 'Ember <b>Edge</b>');
+  assert.equal(fallback.querySelector('.fallback-name').title, 'Ember <b>Edge</b>');
+  assert.equal(cardGems(ui).length, 1, 'another card got a gem too');
+
+  // the filters and the detail panel keep theirs
+  assert.equal(ui.get('element-filters').querySelectorAll('.gem').length, 6);
+  sword.click();
+  assert.ok(ui.find('.detail-element').querySelector('.gem.fire'));
+});
+
+test('the labels of a card sit together, In use before the place', async () => {
+  const roster = data();
+  roster.weapons[1].is_used = true;
+  roster.weapons.push({ instance_id: 'd', master_id: '1', element: 'fire', evolution: 3, level: 1 });
+  const ui = await openViewer(roster);
+  ui.click('[data-tab="weapons"]');
+
+  const labels = ui.cards().map(c => {
+    const box = c.querySelector('.card-pic').querySelector('.card-tags');
+    return box && box.children.map(tag => tag.textContent);
+  });
+  assert.deepEqual(labels.map(String).sort(), ['Crate ×3', 'In use', 'In use,Stash', 'null']);
 });

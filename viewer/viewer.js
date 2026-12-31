@@ -818,9 +818,27 @@ function rebuildDynamicFilters() {
 }
 
 // ── Render ─────────────────────────────────────────────────────────────────
+// Where the focus is among the cards, which a redraw replaces
+function heldFocus() {
+  const focus = document.activeElement;
+  let at = Array.from(document.getElementById('grid').children).indexOf(focus);
+  // in a panel that is about to close because its item is gone: the list takes it
+  if (at < 0 && detail && !sameItem(roster[detail.type], detail.item)
+      && document.getElementById('detail-panel').contains(focus)) at = shownItems.indexOf(detail.item);
+  return at < 0 ? null : { at, item: shownItems[at] };
+}
+
+// On the same item's card, or on the one now standing where it was
+function restoreFocus({ at, item }) {
+  const same  = sameItem(shownItems, item);
+  const index = same ? shownItems.indexOf(same) : Math.min(at, shownItems.length - 1);
+  document.getElementById('grid').children[index]?.focus({ preventScroll: true });
+}
+
 function render() {
   clearTimeout(searchTimeout);   // this draw already uses what was typed
   updateFilterSummary();         // every change of a filter ends here
+  const held = heldFocus();
   refreshDetail();               // and every change of the roster or the database
   const grid       = document.getElementById('grid');
   const countLabel = document.getElementById('count-label');
@@ -882,6 +900,7 @@ function render() {
   countLabel.textContent = `${items.length} shown`;
 
   updatePageInfo();
+  shownItems = items;
 
   if (!items.length) {
     grid.replaceChildren(makeEl('div', 'grid-none', 'No items match the current filters.'));
@@ -890,6 +909,7 @@ function render() {
 
   grid.replaceChildren();
   items.forEach(item => grid.appendChild(makeCard(item, activeTab)));
+  if (held) restoreFocus(held);
 }
 
 // ── Card ───────────────────────────────────────────────────────────────────
@@ -916,6 +936,7 @@ function appendAll(parent, ...nodes) {
 }
 
 let detail = null;      // what the detail panel shows: { type, item, src }
+let shownItems = [];    // the items of the cards, in the order of the cards
 
 // The entry of `list` for the same item, which a change may have read anew
 function sameItem(list, item) {
@@ -934,9 +955,13 @@ function imageSrc(type, item) {
 
 function makeCard(item, type) {
   const element = getElement(type, item);
-  const card = makeEl('div', `card ${element}`);
+  // a button, so that Tab reaches it and Enter and Space open it
+  const card = makeEl('button', `card ${element}`);
+  card.setAttribute('type', 'button');
   if (detail?.item === item) card.classList.add('selected');
   const crate = isCratePlace(item.place);
+  // repeat() throws on a negative count, so an odd uncap must not reach it
+  const evoNum = Math.min(6, Math.max(0, Math.trunc(item.evolution) || 0));
 
   const pic = makeEl('div', 'card-pic');
   const img = document.createElement('img');
@@ -981,8 +1006,6 @@ function makeCard(item, type) {
 
   const marks = makeEl('div', 'card-line marks');
   if (!crate) {
-    // repeat() throws on a negative count, so an odd uncap must not reach it
-    const evoNum = Math.min(6, Math.max(0, Math.trunc(item.evolution) || 0));
     const evoClass = evoNum >= 6 ? 'evo6' : evoNum >= 5 ? 'evo5' : 'evo4';
     const stars = makeEl('span', `card-evo ${evoClass}`, '★'.repeat(evoNum));
     stars.appendChild(makeEl('i', '', '☆'.repeat(6 - evoNum)));
@@ -1009,12 +1032,26 @@ function makeCard(item, type) {
   marks.appendChild(badges);
   info.appendChild(marks);
   card.appendChild(info);
-  card.addEventListener('click', () => showDetail(item, type, card));
+  // what a screen reader says: the name, and what tells copies apart
+  card.setAttribute('aria-label', [
+    name || item.master_id,
+    element,
+    crate ? 'no level yet' : `level ${item.level}`,
+    !crate && `${evoNum} stars`,
+    phase && `phase ${item.phase}`,
+    item.is_used && 'in use',
+    isStashed(item) && `stash ${stashId(item.place)}`,
+    crate && crateLabel(item.place),
+    crate && item.number > 1 && `quantity ${item.number}`,
+    ...Array.from(badges.children, node => node.textContent),
+  ].filter(Boolean).join(', '));
+  // a click made with the keyboard has no click count
+  card.addEventListener('click', e => showDetail(item, type, card, e.detail === 0));
   return card;
 }
 
 // ── Detail panel ───────────────────────────────────────────────────────────
-function showDetail(item, type, card) {
+function showDetail(item, type, card, byKeyboard) {
   // The panel stands beside the list, which stays in use: the next card clicked
   // takes it over
   detail = { type, item };
@@ -1026,6 +1063,8 @@ function showDetail(item, type, card) {
   });
   fillDetail();
   document.getElementById('detail-scroll').scrollTop = 0;
+  // From its card, Tab would have to pass every later one to reach the panel
+  if (byKeyboard) document.getElementById('detail-close').focus({ preventScroll: true });
 }
 
 // Show the item as it is now, or close the panel if it is gone
@@ -1185,15 +1224,28 @@ function replaceDetailBody(next) {
   if (hadFocus) body.querySelector('.wiki-link')?.focus({ preventScroll: true });
 }
 
-document.getElementById('detail-close').addEventListener('click', closeDetail);
+document.getElementById('detail-close').addEventListener('click', dismissDetail);
 // Escape closes what is on top
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
-  if (!isDbOpen()) { closeDetail(); return; }
+  if (!isDbOpen()) { dismissDetail(); return; }
   const inside = dbPanel.contains(document.activeElement);
   setDbPanel(false);
   if (inside) dbButton.focus();
 });
+// ✕ and Escape: the focus returns to the card of the item shown, unless the user
+// is busy in another control
+function dismissDetail() {
+  if (!detail) return;
+  const grid  = document.getElementById('grid');
+  const focus = document.activeElement;
+  const from  = focus === document.body || grid.contains(focus)
+    || document.getElementById('detail-panel').contains(focus);
+  const at = shownItems.indexOf(sameItem(shownItems, detail.item));
+  closeDetail();
+  if (from) grid.children[at]?.focus({ preventScroll: true });
+}
+
 function closeDetail() {
   if (!detail) return;
   detail = null;

@@ -109,3 +109,43 @@ test('a changed database gives items its element and name, here and in other vie
   await ui.settle();
   assert.deepEqual(ui.downloads.at(-1).weapons.map(w => w.element), ['water', 'water', 'water']);
 });
+
+test('cards are buttons: named, opened from the keyboard, and keeping the focus', async () => {
+  const ui = await open();
+  const [first, second] = ui.cards();
+  assert.equal(first.tagName, 'BUTTON');
+  assert.equal(first.getAttribute('type'), 'button');
+  assert.equal(first.getAttribute('aria-label'), 'Ember Edge, fire, level 99, 5 stars');
+  assert.equal(second.getAttribute('aria-label'), 'Ember Edge, fire, level 40, 4 stars');
+
+  second.focus();
+  press(second);
+  assert.equal(focused(ui), ui.get('detail-close'));
+  ui.key('Escape');
+  assert.equal(focused(ui), ui.cards()[1]);
+
+  press(ui.cards()[1]);
+  ui.get('detail-close').click();
+  assert.equal(focused(ui), ui.cards()[1]);
+
+  // a mouse click leaves the focus on the card
+  ui.cards()[0].focus();
+  ui.cards()[0].dispatch('click', { detail: 1 });
+  assert.equal(focused(ui), ui.cards()[0]);
+
+  // Escape in another control does not pull the focus away
+  ui.get('search').focus();
+  ui.key('Escape');
+  assert.equal(focused(ui), ui.get('search'));
+
+  // a redraw keeps the focus on the same item, wherever it now stands
+  ui.cards()[1].focus();
+  const roster = data().weapons;
+  roster[1].evolution = 6;
+  ui.change({ weapons: roster });
+  assert.deepEqual(levels(ui), ['Lv 40', 'Lv 99', 'Lv 1']);
+  assert.equal(focused(ui), ui.cards()[0]);
+  // and, once that item is gone, on the card that took its place
+  ui.change({ weapons: [roster[0], roster[2]] });
+  assert.equal(focused(ui), ui.cards()[0]);
+});

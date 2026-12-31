@@ -6,7 +6,6 @@
 const fs   = require('node:fs');
 const path = require('node:path');
 const vm   = require('node:vm');
-const { randomUUID } = require('node:crypto');
 
 const VIEWER = path.join(__dirname, '../viewer');
 const VOID = new Set(['meta', 'link', 'input', 'img', 'br', 'line', 'rect', 'circle', 'ellipse', 'path', 'polyline']);
@@ -145,8 +144,8 @@ const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(reso
 // Opens the viewer on `data` (chrome.storage.local). Pass the `localStorage` of
 // an earlier page to open it again.
 // `reply` answers the messages the page sends to background.js, `session` is
-// chrome.storage.session, and `failSet` is why the page cannot save.
-async function openViewer(data = {}, { localStorage = fakeLocalStorage(), reply = () => ({ ok: true }), session = {}, failSet = null } = {}) {
+// chrome.storage.session.
+async function openViewer(data = {}, { localStorage = fakeLocalStorage(), reply = () => ({ ok: true }), session = {} } = {}) {
   const document = createDocument();
   const writes = [];          // what the page saves to chrome.storage.local
   const downloads = [];       // what the page offers as a file
@@ -157,7 +156,6 @@ async function openViewer(data = {}, { localStorage = fakeLocalStorage(), reply 
   const context = vm.createContext({
     document,
     localStorage,
-    crypto: { randomUUID },
     console: { log() {}, warn() {}, error() {} },
     Option: function (text, value) {
       const option = document.createElement('option');
@@ -173,7 +171,7 @@ async function openViewer(data = {}, { localStorage = fakeLocalStorage(), reply 
       storage: {
         local: {
           get: async keys => structuredClone(Object.fromEntries([].concat(keys).filter(k => k in data).map(k => [k, data[k]]))),
-          set: async values => { if (failSet) throw new Error(failSet); writes.push(values); Object.assign(data, values); },
+          set: async values => { writes.push(values); Object.assign(data, values); },
         },
         session: { get: async keys => structuredClone(Object.fromEntries([].concat(keys).filter(k => k in session).map(k => [k, session[k]]))) },
         onChanged: { addListener: callback => { onChanged = callback; } },

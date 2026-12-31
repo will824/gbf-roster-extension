@@ -7,6 +7,7 @@
 const fs   = require('node:fs');
 const path = require('node:path');
 const vm   = require('node:vm');
+const { randomUUID } = require('node:crypto');
 
 const ROOT        = path.join(__dirname, '..');
 const EXT_ID      = 'test-extension';
@@ -72,6 +73,7 @@ function createExtension(initial = {}, { wiki = [{ id: '1' }], storage = fakeSto
 
   load('background.js', {
     Date: FakeDate,
+    crypto: { randomUUID },
     fetch: async url => {
       fetched.push(url);
       return { ok: true, json: async () => structuredClone(wiki) };

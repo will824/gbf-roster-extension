@@ -124,7 +124,7 @@ test('a session count that cannot be kept is not a failed save', async () => {
 });
 
 test('a pause that cannot be stored is not shown as one', async () => {
-  const ui = await openViewer({ sync_enabled: true }, { failSet: 'quota exceeded' });
+  const ui = await openViewer({ sync_enabled: true }, { reply: () => ({ ok: false, error: 'quota exceeded' }) });
   ui.get('sync-toggle-btn').click();
   await ui.settle();
   assert.equal(ui.get('sync-toggle-label').textContent, 'Syncing');

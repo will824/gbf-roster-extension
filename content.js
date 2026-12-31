@@ -6,19 +6,16 @@
   'use strict';
 
   // ── Sync toggle ──────────────────────────────────────────────────────────────
-  // Default ON; bridge.js will post the real persisted value shortly after load.
+  // bridge.js posts the stored state as soon as the page starts to load. Until then
+  // nothing is captured: a request sent earlier may be from before a Resume.
   // Every pause and Resume has its own `session`. A request keeps the state it
   // was sent in, and its answer counts only while that is still the present one.
-  let sync = { enabled: true, session: null, known: false };
+  let sync = { enabled: false, session: null };
   window.addEventListener('message', event => {
     if (event.source !== window || !event.data?.__gbfRosterSync) return;
     const enabled = event.data.syncEnabled !== false;
     const session = event.data.session ?? null;
-    if (!sync.known) {
-      Object.assign(sync, { enabled, session, known: true });   // for the first requests too
-    } else if (enabled !== sync.enabled || session !== sync.session) {
-      sync = { enabled, session, known: true };
-    }
+    if (enabled !== sync.enabled || session !== sync.session) sync = { enabled, session };
   });
 
   // ── Lists the game serves ───────────────────────────────────────────────────

@@ -97,6 +97,7 @@ function createWindow() {
     stringify: JSON.stringify,
   };
   load('content.js', { window, JSON: json });
+  window.postMessage({ __gbfRosterSync: true, syncEnabled: true, session: null });   // as bridge.js does
 
   return {
     window,

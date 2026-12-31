@@ -107,6 +107,10 @@ async function handleMessage(msg, sender) {
       if (!isFromGame(sender) || !isValidPickup(msg)) return refused;
       return enqueue(() => saveIfSyncing(msg, () => handlePickup(msg.ids)));
 
+    case 'GBF_SYNC':
+      if (!isFromViewer(sender) || typeof msg.enabled !== 'boolean') return refused;
+      return enqueue(() => switchSync(msg.enabled));
+
     case 'GBF_CLEAR':
       if (!isFromViewer(sender)) return refused;
       await enqueue(clearStore);
@@ -507,6 +511,25 @@ async function saveIfSyncing({ session }, save) {
   }
   await save();
   return { ok: true };
+}
+
+// Pause or Resume. Through the queue, so that no save that is under way ends after
+// it, and without the open scans: pages from before a pause prove nothing after it.
+// It must work with the storage full too, so it gives up what is not needed.
+async function switchSync(enabled) {
+  const { scans = {} } = await chrome.storage.local.get('scans');
+  const finished = Object.entries(scans).filter(([, scan]) => scan.completed_at);
+  const values = { sync_enabled: enabled, sync_session: crypto.randomUUID() };
+  if (finished.length < Object.keys(scans).length) values.scans = Object.fromEntries(finished);
+  try {
+    await chrome.storage.local.set(values).catch(async () => {
+      await chrome.storage.local.remove(['error_space', 'last_updated', ...CATEGORIES.map(k => `pagination_${k}`)]);
+      await chrome.storage.local.set(values);
+    });
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e.message };   // no roster data was lost: not a failed save
+  }
 }
 
 // The queue orders pickup and page writes. Session storage keeps the IDs after

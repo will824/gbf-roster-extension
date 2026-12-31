@@ -362,7 +362,9 @@ function showContent() {
 }
 
 // ── Sync toggle ───────────────────────────────────────────────────────────
+let syncOn = true;
 function applySyncToggleUI(enabled) {
+  syncOn = enabled;
   const btn   = document.getElementById('sync-toggle-btn');
   const label = document.getElementById('sync-toggle-label');
   document.getElementById('sync-icon-on').style.display  = enabled ? '' : 'none';
@@ -372,17 +374,15 @@ function applySyncToggleUI(enabled) {
 }
 
 document.getElementById('sync-toggle-btn').addEventListener('click', async () => {
-  const res = await chrome.storage.local.get('sync_enabled');
-  const current = res.sync_enabled !== false;
-  // The new session makes answers to earlier requests void (see background.js)
-  try {
-    await chrome.storage.local.set({ sync_enabled: !current, sync_session: crypto.randomUUID() });
-  } catch (e) {
-    showStatus(`❌ Could not ${current ? 'pause' : 'resume'}: ${e.message}`, 'error', 8000);
+  const enabled = !syncOn;
+  applySyncToggleUI(enabled);   // at once: background.js finishes the saves before it first
+  const res = await askBackground({ type: 'GBF_SYNC', enabled });
+  if (!res.ok) {
+    applySyncToggleUI(!enabled);
+    showStatus(`❌ Could not ${enabled ? 'resume' : 'pause'}: ${res.error}`, 'error', 8000);
     return;
   }
-  applySyncToggleUI(!current);
-  showStatus(!current ? '▶ Sync resumed — capturing game traffic' : '⏸ Sync paused — game traffic ignored', 'success');
+  showStatus(enabled ? '▶ Sync resumed — capturing game traffic' : '⏸ Sync paused — game traffic ignored', 'success');
 });
 
 // ── Live updates — listen to storage changes from content script ───────────

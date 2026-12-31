@@ -4,7 +4,7 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { createExtension, createPage, GAME_SENDER } = require('./harness');
+const { createExtension, createPage, GAME_SENDER, VIEWER_SENDER } = require('./harness');
 const { openViewer } = require('./dom');
 const { ids, listPage, inventoryPath, stashPath, browseInventory } = require('./game');
 
@@ -27,9 +27,8 @@ const roster = () => ({ weapons: [
   { instance_id: 'boxed', master_id: '1', place: 'stash:7', last_seen: 1 }, savedGift,
 ] });
 
-// The viewer's button, on the storage of an extension
-let toggles = 0;
-const toggle = (ext, sync_enabled) => ext.storage.set({ sync_enabled, sync_session: `s${++toggles}` });
+// What the viewer's button sends
+const toggle = (ext, enabled) => ext.send({ type: 'GBF_SYNC', enabled }, VIEWER_SENDER);
 const pause  = ext => toggle(ext, false);
 const resume = ext => toggle(ext, true);
 
@@ -105,26 +104,92 @@ test('an answer is still refused after the service worker stopped', async () => 
   assert.deepEqual(stored(ext), KEPT);
 });
 
-test('a pause while captures wait in the queue stops those not yet saved', async () => {
+test('a pause waits for the save under way, and stops those that come after it', async () => {
   const ext = createExtension(roster());
+  ext.clock.now += 1000;
   const page = createPage(ext);
-  const all = ids('w', 1, 60);
+  page.deaf = true;
 
-  // The save of page 1 is under way when the pause is stored
-  const set = ext.storage.set;
-  ext.storage.set = async values => {
-    ext.storage.set = set;
-    await set(values);
-    await pause(ext);
+  // The capture has passed the check for a pause and is reading the roster
+  let started, go;
+  const reading = new Promise(resolve => { started = resolve; });
+  const held = new Promise(resolve => { go = resolve; });
+  const { get, set } = ext.storage;
+  ext.storage.get = async keys => {
+    if ([].concat(keys).includes('weapons')) { started(); await held; }
+    return get(keys);
   };
-  await browseInventoryAtOnce(page, all);
+  const order = [];
+  ext.storage.set = async values => {
+    order.push('weapons' in values ? 'save' : values.sync_enabled);
+    return set(values);
+  };
+  const saving = page.browse(...CAPTURES['an empty stash'].slice(0, 2));
+  await reading;
+  const paused = pause(ext);
+  const resumed = resume(ext);
+  const late = page.browse(...CAPTURES['an inventory page'].slice(0, 2));
+  await new Promise(resolve => setTimeout(resolve, 5));
+  assert.deepEqual(order, [], 'the pause overtook the save');
+  go();
 
-  assert.deepEqual(stored(ext), [...KEPT, ...all.slice(0, 20)].sort());
+  assert.deepEqual([await paused, await resumed], [{ ok: true }, { ok: true }]);
+  await Promise.all([saving, late]);
+  assert.deepEqual(order, ['save', false, true]);
+  assert.deepEqual(stored(ext), ['crate:5', 'mine'], 'the late capture was saved');
 });
 
-async function browseInventoryAtOnce(page, all) {
-  await Promise.all([1, 2, 3].map(n => page.browse(inventoryPath('weapon', n), listPage('weapon', all, n))));
-}
+test('pages seen before a pause prove nothing after it', async () => {
+  for (const steps of [[pause, resume], [resume]]) {
+    const all = ids('w', 1, 57);
+    const ext = createExtension();
+    const page = createPage(ext);
+    await browseInventory(page, 'weapon', all);
+    await page.browse(stashPath('weapon', '7', 1), listPage('weapon', ['boxed'], 1));
+    ext.clock.now += 60_000;
+
+    // one item leaves page 1 and another arrives while nothing is captured
+    await browseInventory(page, 'weapon', all, [1]);
+    for (const step of steps) await step(ext);
+    assert.deepEqual(Object.keys(ext.data.scans), ['weapons/stash:7']);
+    const now = [...all.slice(1), 'fresh'];
+    await browseInventory(page, 'weapon', now, [2, 3]);
+    assert.ok(stored(ext).includes('w21'), 'an owned item was removed');
+
+    ext.clock.now += 60_000;
+    await browseInventory(page, 'weapon', now);
+    assert.deepEqual(stored(ext), [...now, 'boxed'].sort());
+  }
+});
+
+test('Pause and Resume work with the storage exactly full', async () => {
+  for (const extra of [{}, { sync_enabled: true, sync_session: 'an earlier one' }]) {
+    const ext = createExtension({ ...roster(), ...extra });
+    const page = createPage(ext);
+    await browseInventory(page, 'weapon', ['a']);
+    const before = structuredClone(ext.data.weapons);
+    delete ext.data.error_space;                // as 1.2.0 left it
+    ext.storage.quota = 20_000;
+
+    for (const enabled of [false, true, false, true]) {
+      Object.assign(ext.data, { last_updated: ext.clock.now, pad: '' });
+      ext.data.pad = 'x'.repeat(ext.storage.quota - ext.storage.used());
+      assert.equal(ext.storage.used(), ext.storage.quota);
+
+      assert.deepEqual(await toggle(ext, enabled), { ok: true });
+      assert.equal(ext.data.sync_enabled, enabled);
+      assert.equal(ext.data.last_error, null);
+    }
+    assert.deepEqual(ext.data.weapons, before);
+  }
+});
+
+test('only the viewer can pause', async () => {
+  const ext = createExtension(roster());
+  assert.equal((await ext.send({ type: 'GBF_SYNC', enabled: false }, GAME_SENDER)).ok, false);
+  for (const enabled of [undefined, null, 0, 'false']) assert.equal((await toggle(ext, enabled)).ok, false);
+  assert.equal('sync_enabled' in ext.data, false);
+});
 
 test('a page opened while paused stays silent, and works after Resume', async () => {
   const ext = createExtension(roster());
@@ -139,15 +204,25 @@ test('a page opened while paused stays silent, and works after Resume', async ()
   assert.ok(stored(ext).includes('new'));
 });
 
-test('a request sent before the page knows the state counts from the first state it hears', async () => {
-  for (const [first, saved] of [[resume, true], [pause, false]]) {
-    const ext = createExtension(roster());
-    await first(ext);
-    const page = createPage(ext, { slow: true });
-    const request = await page.request(...CAPTURES['a party list']);
-    page.greet();
-    await request.answer();
-    assert.equal(stored(ext).includes('new'), saved);
+test('a request sent before the page knows the state is not captured, the next one is', async () => {
+  // what happened before the tab was opened, and between its request and the answer
+  for (const [before, during] of [[[], []], [[resume], []], [[pause], [resume]], [[], [pause, resume]]]) {
+    for (const via of ['fetch', 'xhr']) {
+      const ext = createExtension(roster());
+      for (const step of before) await step(ext);
+      const page = createPage(ext, { slow: true });
+      const request = await page.request(...CAPTURES['an empty stash'], { via });
+      const early = await page.request(...CAPTURES['a party list'], { via });
+      for (const step of during) await step(ext);
+      page.extension = createExtension({}, { storage: ext.storage, session: ext.session });
+      page.greet();
+      await request.answer();
+      await early.answer();
+      assert.deepEqual(stored(ext), KEPT);
+
+      await browseInventory(page, 'weapon', ['new']);
+      assert.ok(stored(ext).includes('new'));
+    }
   }
 });
 
@@ -190,19 +265,32 @@ test('messages of the script of an earlier version are refused', async () => {
   }
 });
 
-test('the viewer marks every pause and Resume with a new session', async () => {
-  const ui = await openViewer({ sync_enabled: true });
+test('every pause and Resume has a new session', async () => {
+  const ext = createExtension();
+  const sessions = new Set();
+  for (const step of [pause, resume, pause, resume]) {
+    await step(ext);
+    sessions.add(ext.data.sync_session);
+  }
+  assert.equal(sessions.size, 4);
+  assert.equal(sessions.has(undefined), false);
+});
+
+test('the button of the viewer reacts at once and leaves the saving to the background', async () => {
+  const sent = [];
+  const ui = await openViewer({ sync_enabled: false }, { reply: message => (sent.push(message), { ok: true }) });
   const button = ui.get('sync-toggle-btn');
   const label = () => ui.get('sync-toggle-label').textContent;
+  sent.length = 0;
 
-  button.click();
-  await ui.settle();
   assert.equal(label(), 'Paused');
   button.click();
-  await ui.settle();
   assert.equal(label(), 'Syncing');
+  button.click();                              // before the first answer
+  assert.equal(label(), 'Paused');
+  await ui.settle();
 
-  const [first, second] = ui.writes.filter(values => 'sync_enabled' in values);
-  assert.deepEqual([first.sync_enabled, second.sync_enabled], [false, true]);
-  assert.ok(first.sync_session && second.sync_session && first.sync_session !== second.sync_session);
+  assert.equal(label(), 'Paused');
+  assert.deepEqual(structuredClone(sent), [{ type: 'GBF_SYNC', enabled: true }, { type: 'GBF_SYNC', enabled: false }]);
+  assert.equal(ui.writes.some(values => 'sync_enabled' in values), false);
 });

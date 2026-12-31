@@ -67,7 +67,7 @@ test('the open detail panel shows the item as it is now, and closes when it is g
   Object.assign(roster[0], { level: 100, place: 'stash:1' });
   ui.change({ weapons: roster });
   assert.equal(row(ui, 'Level'), '100');
-  assert.equal(row(ui, 'Stash'), '1');
+  assert.equal(row(ui, 'Location'), 'Stash');
   assert.equal(ui.get('detail-scroll').scrollTop, 50);
   assert.equal(focused(ui), ui.find('.wiki-link'), 'the refresh lost the focus');
 

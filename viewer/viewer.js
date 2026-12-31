@@ -14,12 +14,14 @@ let roster      = { characters: [], weapons: [], summons: [] };
 let paginations = { characters: {}, weapons: {}, summons: {} };
 let scans       = {};     // "<category>/<place>" → scan, written by background.js
 let totals      = {};     // category → place → items the game says are there
+let stashes     = {};     // category → stash ID → { no, name, count }, as the game shows them
 let saveErrors  = {};     // last failed save, until the next good one, from local and session storage
 let activeTab    = 'characters';
 let activeEl     = 'all';
 let activeEvo    = 'all';
 const activeExtra  = new Set();
 const activePlaces = new Set();
+const activeStashes = new Set();   // the pills under Stash, see stashKey()
 let activeSeries = 'all';
 let activeType   = 'all';
 let activeRace   = 'all';
@@ -327,11 +329,12 @@ async function loadFromStorage() {
     'characters', 'weapons', 'summons',
     'pagination_characters', 'pagination_weapons', 'pagination_summons',
     'last_full_sync_characters', 'last_full_sync_weapons', 'last_full_sync_summons',
-    'scans', 'totals', 'last_error',
+    'scans', 'totals', 'stashes', 'last_error',
   ]);
   const session = await chrome.storage.session.get(['session_added', 'save_error']);
   scans     = res.scans  || {};
   totals    = res.totals || {};
+  stashes   = res.stashes || {};
   saveErrors = { local: res.last_error, session: session.save_error };
   lastFullSyncs = {
     characters: res.last_full_sync_characters || 0,
@@ -411,6 +414,12 @@ chrome.storage.onChanged.addListener((changes, area) => {
     updateSyncPanel();
   });
 
+  if (changes.stashes) {
+    stashes = changes.stashes.newValue || {};
+    updatePageInfo();
+    scheduleRedraw();
+  }
+
   const categories = ['characters', 'weapons', 'summons'];
   const rosterKeys = categories.filter(k => changes[k]);
   const scanKeys   = ['scans', 'totals', ...categories.flatMap(k => [`pagination_${k}`, `last_full_sync_${k}`])];
@@ -447,7 +456,6 @@ const SCAN_TTL_MS = 60 * 60 * 1000;   // same as background.js
 
 function placeOf(item)     { return item.place || 'inventory'; }
 function isStashed(item)   { return placeOf(item).startsWith('stash:'); }
-function stashId(place)    { return place.slice('stash:'.length); }
 function isCratePlace(place) { return place === 'crate:list' || place === 'crate:term'; }
 function crateLabel(place) { return place === 'crate:term' ? 'Crate (time-limited)' : 'Crate'; }
 
@@ -455,6 +463,25 @@ function placeCategory(item) {
   if (isStashed(item)) return 'stash';
   if (placeOf(item).startsWith('crate')) return 'crate';
   return 'inventory';
+}
+
+// What the game's stash screen says about a stash, or null while it was never opened
+function stashInfo(category, place) {
+  const id = place.slice('stash:'.length);
+  return stashes[category] && Object.hasOwn(stashes[category], id) ? stashes[category][id] : null;
+}
+
+// The player's own name for a stash; the game calls the others "Weapon Stash"
+function stashName(category, { name }) {
+  return name.toLowerCase() === `${category.slice(0, -1)} stash` ? '' : name;
+}
+
+// The internal ID in `place` means nothing to a player, so it is never shown
+function stashLabel(category, place, { named = false } = {}) {
+  const info = stashInfo(category, place);
+  if (!info) return 'Stash';
+  const name = named && stashName(category, info);
+  return `Stash ${info.no}${name ? ` · ${name}` : ''}`;
 }
 
 // Status of the current scan of one place of a category
@@ -518,7 +545,7 @@ function updatePageInfo() {
 
   placesOf(activeTab).forEach(({ place, saved, total, hasScan }) => {
     const inventory = place === 'inventory';
-    const prefix = inventory ? '' : isCratePlace(place) ? `${crateLabel(place)}: ` : `Stash ${stashId(place)}: `;
+    const prefix = inventory ? '' : isCratePlace(place) ? `${crateLabel(place)}: ` : `${stashLabel(activeTab, place, { named: true })}: `;
 
     // Nothing to say about a place no list page was seen for, or an empty stash or crate
     if ((hasScan || total !== undefined) && !(!inventory && total === 0 && !saved)) {
@@ -580,6 +607,7 @@ document.querySelectorAll('.tab').forEach(btn => {
     activeSort = 'stars';
     activeExtra.clear();
     activePlaces.clear();
+    activeStashes.clear();
     document.querySelectorAll('[data-el]').forEach(p => setPillPressed(p, p.dataset.el === 'all'));
     document.querySelectorAll('[data-extra]').forEach(p => setPillPressed(p, false));
     document.getElementById('evo-select').value = 'all';
@@ -623,6 +651,7 @@ placeFilters.addEventListener('click', e => {
   if (activePlaces.has(place)) activePlaces.delete(place);
   else activePlaces.add(place);
   setPillPressed(pill, activePlaces.has(place));
+  rebuildStashFilters();
   render();
 });
 
@@ -638,6 +667,48 @@ function rebuildPlaceFilters(items) {
     pill.classList.toggle('hidden', !hasItems);
     setPillPressed(pill, activePlaces.has(place));
   });
+  rebuildStashFilters();
+}
+
+// ── Stash pills ────────────────────────────────────────────────────────────
+// While Stash is on: one pill for each stash of the tab that holds items, in the
+// order of the game's screen. Those without a known number share the last one.
+const stashFilters = document.getElementById('stash-filters');
+stashFilters.addEventListener('click', e => {
+  const pill = e.target.closest('[data-stash]');
+  if (!pill) return;
+  const key = pill.dataset.stash;
+  if (activeStashes.has(key)) activeStashes.delete(key);
+  else activeStashes.add(key);
+  setPillPressed(pill, activeStashes.has(key));
+  render();
+});
+
+const OTHER_STASHES = 'other';
+function stashKey(item) { return stashInfo(activeTab, placeOf(item)) ? placeOf(item) : OTHER_STASHES; }
+function stashNumber(key) { return stashInfo(activeTab, key)?.no ?? Infinity; }
+function byStashNumber(a, b) { return stashNumber(a) - stashNumber(b) || a.localeCompare(b); }
+
+function rebuildStashFilters() {
+  const items = activePlaces.has('stash') ? (roster[activeTab] || []).filter(isStashed) : [];
+  const found = [...new Set(items.map(stashKey))].sort(byStashNumber);
+  const keys  = found[0] === OTHER_STASHES ? [] : found;   // with no number known there is nothing to choose
+  activeStashes.forEach(key => { if (!keys.includes(key)) activeStashes.delete(key); });
+
+  const focused = stashFilters.contains?.(document.activeElement) && document.activeElement.dataset.stash;
+  const pills = keys.map(key => {
+    const other = key === OTHER_STASHES;
+    const label = other ? 'Other' : stashLabel(activeTab, key, { named: true });
+    const pill  = makeEl('button', 'pill', label.replace(/^Stash /, ''));
+    pill.title  = other ? 'Stashes whose number is not known yet' : label;   // a long name is cut short
+    pill.setAttribute('aria-label', other ? 'Other stashes' : label);
+    pill.dataset.stash = key;
+    setPillPressed(pill, activeStashes.has(key));
+    return pill;
+  });
+  stashFilters.replaceChildren(...pills);
+  stashFilters.classList.toggle('hidden', !pills.length);
+  if (focused) pills.find(pill => pill.dataset.stash === focused)?.focus({ preventScroll: true });
 }
 
 // ── Dynamic selects ────────────────────────────────────────────────────────
@@ -677,7 +748,7 @@ document.getElementById('search').addEventListener('input', e => {
 const SIDEBAR_KEY = 'sidebar_hidden';
 const MOVED_CONTROLS = {
   toggle: 'sidebar-btn', tabs: 'tab-group', elements: 'element-filters',
-  search: 'search-wrap', sort: 'sort-select', size: 'size-toggle',
+  search: 'search-wrap', sort: 'sort-select', size: 'size-toggle', stashes: 'stash-filters',
 };
 
 function readSidebarChoice() {
@@ -708,8 +779,14 @@ function sidebarFilters() {
     ...(activeRarity !== 'all' ? [activeRarity] : []),
     ...(activeExtra.has('used') ? ['In use'] : []),
     ...(activeExtra.has('ring') ? ['Ring'] : []),
-    ...['inventory', 'stash', 'crate'].filter(place => activePlaces.has(place)).map(capitalize),
+    ...['inventory', 'stash', 'crate'].filter(place => activePlaces.has(place))
+      .map(place => place === 'stash' ? chosenStashes() : capitalize(place)),
   ];
+}
+function chosenStashes() {
+  const chosen = [...activeStashes].sort(byStashNumber)
+    .map(key => key === OTHER_STASHES ? 'other' : stashNumber(key));
+  return chosen.length ? `Stash ${chosen.join(', ')}` : 'Stash';
 }
 
 // The button's label, the line under the top bar, and the menus that are filtering
@@ -870,6 +947,7 @@ function render() {
   if (activeExtra.has('used')) items = items.filter(i => i.is_used);
   if (activeExtra.has('ring')) items = items.filter(i => i.has_npcaugment);
   if (activePlaces.size) items = items.filter(i => activePlaces.has(placeCategory(i)));
+  if (activeStashes.size) items = items.filter(i => !isStashed(i) || activeStashes.has(stashKey(i)));
   if (activeSeries !== 'all') items = items.filter(i => getSeries(activeTab, i.master_id) === activeSeries);
 
   if (activeTab === 'characters') {
@@ -937,8 +1015,8 @@ function makeGem(element) {
 }
 
 // Where an item is kept, as a label; the inventory has none
-function placeTag(item) {
-  if (isStashed(item)) return makeEl('span', 'tag stash', 'Stash');
+function placeTag(type, item) {
+  if (isStashed(item)) return makeEl('span', 'tag stash', stashLabel(type, item.place));
   if (!isCratePlace(item.place)) return null;
   return makeEl('span', 'tag crate', item.number > 1 ? `Crate ×${item.number}` : 'Crate');
 }
@@ -993,7 +1071,7 @@ function makeCard(item, type) {
     pic.insertBefore(fb, pic.firstChild);
   };
   pic.appendChild(img);
-  const labels = [useTag(item), placeTag(item)].filter(Boolean);
+  const labels = [useTag(item), placeTag(type, item)].filter(Boolean);
   if (labels.length) pic.appendChild(appendAll(makeEl('div', 'card-tags'), ...labels));
   card.appendChild(pic);
 
@@ -1055,7 +1133,7 @@ function makeCard(item, type) {
     !crate && `${evoNum} stars`,
     phase && `phase ${item.phase}`,
     item.is_used && 'in use',
-    isStashed(item) && `stash ${stashId(item.place)}`,
+    isStashed(item) && stashLabel(type, item.place).toLowerCase(),
     crate && crateLabel(item.place),
     crate && item.number > 1 && `quantity ${item.number}`,
     ...Array.from(badges.children, node => node.textContent),
@@ -1119,6 +1197,7 @@ function fillDetailPicture() {
   img.src = src;
 }
 
+const STASH_HINT = 'Open the stash screen in the game once to see its number and name.';
 function fillDetailBody() {
   const { type, item } = detail;
   const element = getElement(type, item);
@@ -1185,7 +1264,7 @@ function fillDetailBody() {
     ];
   }
 
-  if (isStashed(item)) rows.push(['Stash', stashId(placeOf(item))]);
+  if (isStashed(item)) rows.push(['Location', stashLabel(type, item.place, { named: true }), !stashInfo(type, item.place) && STASH_HINT]);
   rows.push(['Last Synced', formatLastSeen(item.last_seen)]);
 
   const wikiSlug = type === 'summons'
@@ -1198,7 +1277,7 @@ function fillDetailBody() {
   body.appendChild(makeEl('div', 'detail-id', type.slice(0, -1).toUpperCase()));
   if (name) body.appendChild(makeEl('div', 'detail-name', name));
   const elementLine = appendAll(makeEl('div', `detail-element ${element}`),
-    makeGem(element), makeEl('span', 'element-name', element || item.element || '—'), useTag(item), placeTag(item));
+    makeGem(element), makeEl('span', 'element-name', element || item.element || '—'), useTag(item), placeTag(type, item));
   body.appendChild(elementLine);
   if (wikiUrl) {
     const link = makeEl('a', 'wiki-link', 'Wiki Page ↗');
@@ -1215,7 +1294,10 @@ function fillDetailBody() {
     body.appendChild(row);
     return val;
   };
-  rows.forEach(([label, value]) => addRow(label, value));
+  rows.forEach(([label, value, hint]) => {
+    addRow(label, value);
+    if (hint) body.appendChild(makeEl('div', 'detail-hint', hint));
+  });
   if (type === 'weapons' && item.skill1) {
     [item.skill1, item.skill2, item.skill3].forEach((skill, i) => {
       if (skill) addRow(`Skill ${i + 1}`, skill).className = 'value skill';

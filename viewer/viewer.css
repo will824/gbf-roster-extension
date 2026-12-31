@@ -383,6 +383,13 @@ main { min-width: 0; padding: 0 18px 40px; }
 .pill:hover { border-color: var(--accent); color: var(--text-bright); }
 .pill.active { background: var(--border-bright); border-color: #6fa0e8; color: #fff; }
 
+/* one per stash, with the player's own name for it, as written */
+#stash-filters .pill { min-width: 0; padding: 4px 8px; letter-spacing: 0; text-transform: none; overflow: hidden; text-overflow: ellipsis; }
+#home-stashes:has(> .hidden), #home-stashes:empty { display: none; }
+#home-stashes .pill-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#bar-stashes .pill-row { padding: 0 18px 7px; }
+#bar-stashes .pill { flex: 0 1 auto; }
+
 .size-toggle { display: flex; border: 1px solid var(--border-bright); border-radius: 3px; overflow: hidden; }
 .size-btn {
   display: flex; align-items: center; justify-content: center;
@@ -617,6 +624,7 @@ main { min-width: 0; padding: 0 18px 40px; }
 .detail-row .label { color: var(--text-dim); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
 .detail-row .value { color: var(--text-bright); font-weight: 600; text-align: right; min-width: 0; overflow-wrap: anywhere; }
 .detail-row .value.skill { font-size: 12px; }
+.detail-hint { padding: 4px 0 6px; font-size: 12px; color: var(--text-dim); border-bottom: 1px solid var(--border); }
 .wiki-link { margin-left: auto; color: #8cc2ff; font-weight: 600; letter-spacing: 0; text-transform: none; text-decoration: none; }
 .wiki-link:hover { text-decoration: underline; }
 
@@ -639,6 +647,7 @@ main { min-width: 0; padding: 0 18px 40px; }
   .element-btn .gem { width: 25px; height: 25px; }
   main { padding: 0 12px 40px; }
   .topbar-row { padding: 7px 12px; }
+  #bar-stashes .pill-row { padding: 0 12px 7px; }
 }
 @media (max-width: 960px) {
   .action-btn .btn-label, #sync-toggle-label { display: none; }

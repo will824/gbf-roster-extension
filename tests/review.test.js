@@ -197,6 +197,7 @@ test('closing the panel gives the focus to a card on screen and does not scroll'
   ui.cards().forEach((card, i) => {
     card.getBoundingClientRect = () => ({ top: 130 + i * 200 - window.scrollY, bottom: 310 + i * 200 - window.scrollY });
   });
+  ui.document.querySelector('header').getBoundingClientRect = () => ({ top: 0, bottom: 120 });
   const seen = () => ui.cards().indexOf(focused(ui));
 
   for (const close of [() => ui.key('Escape'), () => ui.get('detail-close').click()]) {
@@ -213,6 +214,31 @@ test('closing the panel gives the focus to a card on screen and does not scroll'
       assert.equal(seen(), expected, `opened ${opened}, scrolled to ${scrollY}`);
       assert.equal(window.moved, 0);
     }
+  }
+});
+
+test('a card behind the filter bar does not get the focus', async () => {
+  const weapons = Array.from({ length: 60 }, (_, i) => ({ instance_id: `w${i}`, master_id: '1', evolution: 0, level: 100 - i }));
+  const window = { innerHeight: 650, scrollY: 0, scrollBy() {} };
+  const ui = await open({ ...data(), weapons }, { window });
+  // compact cards, 116 high, one a row; the first one starts below the header
+  ui.cards().forEach((card, i) => {
+    card.getBoundingClientRect = () => ({ top: 88 + i * 126 - window.scrollY, bottom: 204 + i * 126 - window.scrollY });
+  });
+  const place = (element, bottom) => { element.getBoundingClientRect = () => ({ top: 0, bottom }); };
+  place(ui.document.querySelector('header'), 56);
+
+  for (const [bar, expected] of [
+    [208, 21],   // the bar in three rows covers card 20, from 88 to 204
+    [104, 20],   // in one row it does not
+    [0, 20],     // the bar is not there while the sidebar shows
+  ]) {
+    place(ui.get('topbar'), bar);
+    window.scrollY = 0;
+    press(ui.cards()[0]);
+    window.scrollY = 20 * 126;
+    ui.key('Escape');
+    assert.equal(ui.cards().indexOf(focused(ui)), expected, `the bar ends at ${bar}`);
   }
 });
 

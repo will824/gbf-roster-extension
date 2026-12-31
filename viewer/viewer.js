@@ -750,11 +750,16 @@ function inView(card) {
   const box = card.getBoundingClientRect?.();
   return !!box && box.bottom > STICKY_HEIGHT && box.top < window.innerHeight;
 }
+// Where the list begins to show: the filter bar takes up to three rows, or is not there
+function stickyEdge() {
+  return Math.max(...[document.querySelector('header'), document.getElementById('topbar')]
+    .map(element => element.getBoundingClientRect?.().bottom || 0));
+}
 // Enough of the card to see the mark around it
 function showsFocus(card) {
   const box = card.getBoundingClientRect?.();
   const middle = box && (box.top + box.bottom) / 2;
-  return middle > STICKY_HEIGHT && middle < window.innerHeight;
+  return middle > stickyEdge() && middle < window.innerHeight;
 }
 // At the top of the page there is no place to lose
 function firstVisibleCard() {

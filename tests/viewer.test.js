@@ -140,3 +140,13 @@ test('hiding the place controls clears the last selection before the controls re
   ui.setItems([legacy, stashA, stashB]);
   assert.deepEqual(ui.shown(), ['legacy', 'stash-a', 'stash-b']);
 });
+
+test('crate items with unknown levels and stars sort after equipment at zero', () => {
+  const ui = viewer();
+  ui.setItems([
+    { instance_id: 'crate:1', place: 'crate:list', level: null, evolution: null },
+    { instance_id: 'crate:2', place: 'crate:term' },
+    { ...inventory, level: 0, evolution: 0 },
+  ]);
+  assert.deepEqual(ui.shown(), ['bag', 'crate:1', 'crate:2']);
+});

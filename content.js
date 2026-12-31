@@ -1,6 +1,6 @@
 // ── GBF Roster — Content Script ─────────────────────────────────────────────
 // Runs inside game.granbluefantasy.jp
-// Intercepts XHR + fetch, parses inventory responses, sends to background.js
+// Intercepts XHR + fetch, parses owned items, sends to background.js
 
 (function () {
   'use strict';
@@ -15,16 +15,28 @@
 
   // ── Lists the game serves ───────────────────────────────────────────────────
   const CATEGORY = { npc: 'characters', npcs: 'characters', weapon: 'weapons', summon: 'summons' };
+  const CRATE_CATEGORY = { 1: 'weapons', 2: 'summons' };
+  const CRATE_PAGE_SIZE = 10;
+  const MAX_PICKUP_IDS = 1000;
 
   // Which capture a request path is, or null to ignore it. `place` is where the
   // listed items are kept; null means the page shows owned items without saying
   // where, so it can only add and update. Anything not listed here (support
   // summons, party candidates, unknown paths) may show items the player does not
   // own.
-  function routeFor(url) {
+  function routeFor(url, method) {
     const { origin, pathname: path } = new URL(url, window.location.href);
     if (origin !== window.location.origin) return null;   // not the game
     let m;
+    if (method === 'POST' && path === '/present/receive') return { cratePickup: true };
+    if (method === 'GET') {
+      m = path.match(/^\/present\/(list)\/([012])\/(\d+(?:_\d+)*)\/([1-9]\d*)(?:\/0)?$/)
+        || path.match(/^\/present\/(term)\/([012])\/(\d+(?:_\d+)*)\/([1-9]\d*)\/0\/0$/);
+      const page = m ? Number(m[4]) : null;
+      if (Number.isSafeInteger(page)) {
+        return { crate: true, place: `crate:${m[1]}`, category: CRATE_CATEGORY[m[2]], page, filtered: m[3] !== '0' };
+      }
+    }
     if ((m = path.match(/^\/(npc|weapon|summon)\/list\/(\d+)\/?$/))) {
       return { category: CATEGORY[m[1]], place: 'inventory', page: Number(m[2]) };
     }
@@ -42,8 +54,8 @@
 
   // The route of a request whose response is worth reading, else null. Decided
   // from the address, so that no other response is copied or parsed.
-  function captureRoute(url) {
-    return syncEnabled ? routeFor(url) : null;
+  function captureRoute(url, method) {
+    return syncEnabled ? routeFor(url, method.toUpperCase()) : null;
   }
 
   // ── XHR Intercept ───────────────────────────────────────────────────────────
@@ -51,14 +63,15 @@
   function PatchedXHR() {
     const xhr = new OrigXHR();
     let url = '';
+    let method = '';
     let listening = false;
     const origOpen = xhr.open.bind(xhr);
     const origSend = xhr.send.bind(xhr);
-    xhr.open = (m, u, ...a) => { url = u; return origOpen(m, u, ...a); };
+    xhr.open = (m, u, ...a) => { url = u; method = String(m); return origOpen(m, u, ...a); };
     function onStateChange() {
       if (xhr.readyState !== 4 || xhr.status !== 200) return;
       try {
-        const route = captureRoute(url);
+        const route = captureRoute(url, method);
         if (route) handleResponse(route, xhr.responseText);
       } catch (_) {}
     }
@@ -82,8 +95,10 @@
     const res = await origFetch(input, init);
     // The page gets its response whatever happens here
     try {
-      const route = captureRoute(input?.url || String(input));
-      if (route) res.clone().text().then(t => handleResponse(route, t)).catch(() => {});
+      const route = captureRoute(input?.url || String(input), String(init?.method ?? input?.method ?? 'GET'));
+      if (route && (!(route.crate || route.cratePickup) || res.ok)) {
+        res.clone().text().then(t => handleResponse(route, t)).catch(() => {});
+      }
     } catch (_) {}
     return res;
   };
@@ -92,6 +107,8 @@
   function handleResponse(route, text) {
     if (!text || text[0] !== '{') return;
     const data = JSON.parse(text);
+    if (route.cratePickup) return handlePickup(data);
+    if (route.crate) return handleCratePage(route, data);
     if (!Array.isArray(data.list)) return;
 
     const { category, place } = route;
@@ -118,10 +135,71 @@
   }
 
   function sendItems(capture) {
+    sendCapture({ type: 'GBF_ITEMS', ...capture });
+  }
+
+  function sendCapture(message) {
     if (!syncEnabled) return;  // paused by user
     // Post to window so the isolated-world bridge.js can relay to background.js.
     // chrome.runtime.sendMessage is not reliably available in MAIN world content scripts.
-    window.postMessage({ __gbfRoster: true, type: 'GBF_ITEMS', ...capture }, '*');
+    window.postMessage({ __gbfRoster: true, ...message }, '*');
+  }
+
+  // The gift box uses a separate ID series. Keep its identifiers as strings.
+  function giftId(value) {
+    if (typeof value !== 'string' && !Number.isSafeInteger(value)) return null;
+    const id = String(value);
+    return /^\d{1,20}$/.test(id) ? id : null;
+  }
+
+  function handleCratePage({ category, place, page, filtered }, { list, count, last }) {
+    if (!Array.isArray(list) || list.length > CRATE_PAGE_SIZE) return;
+    const groups = { weapons: [], summons: [] };
+    for (const gift of list) {
+      const kind = giftId(gift?.item_kind_id);
+      const target = CRATE_CATEGORY[kind];
+      if (!target || (category && target !== category) || toCount(gift.received_at) !== 0) continue;
+      const id = giftId(gift.id);
+      const master = giftId(gift.item_id);
+      const image = giftId(gift.item_image_id);
+      const rarity = giftId(gift.rarity);
+      const number = toCount(gift.number);
+      if (!id || !master || !image || !/^[1-4]$/.test(rarity) || !number) continue;
+      groups[target].push({ instance_id: `crate:${id}`, master_id: master, image_id: image, rarity, number });
+    }
+
+    if (!category) {
+      for (const [kind, items] of Object.entries(groups)) {
+        if (items.length) sendItems({ category: kind, items, place });
+      }
+      return;
+    }
+
+    const items = groups[category];
+    const completePage = items.length === list.length;
+    // The crate has no current field. A partly understood page cannot prove
+    // that the crate is empty or be counted toward a full scan.
+    const pagination = {
+      current: page,
+      last: completePage ? toCount(last) : null,
+      count: completePage ? toCount(count) : null,
+      sort: 'crate',
+    };
+    sendItems({ category, items, place, pagination, filtered });
+  }
+
+  function handlePickup({ presents, already_received, expired_present }) {
+    if (![already_received, expired_present].every(list => Array.isArray(list) && !list.length)) return;
+    const gifts = Array.isArray(presents) ? presents : [presents];
+    if (gifts.length > MAX_PICKUP_IDS) return;
+    const ids = new Set();
+    for (const gift of gifts) {
+      const id = giftId(gift?.id);
+      const kind = giftId(gift?.item_kind_id);
+      if (!id || !kind) return;
+      if (CRATE_CATEGORY[kind]) ids.add(`crate:${id}`);
+    }
+    if (ids.size) sendCapture({ type: 'GBF_CRATE_RECEIVED', ids: [...ids] });
   }
 
   // ── Helpers ─────────────────────────────────────────────────────────────────

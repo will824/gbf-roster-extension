@@ -104,13 +104,14 @@ function createPage(extension) {
   const sent      = [];    // what the bridge sent to the background
   const answers   = [];
   let nextBody = '';
+  let nextStatus = 200;
 
   function FakeXHR() {
     const handlers = [];
     this.open = () => {};
     this.send = () => {
       this.readyState = 4;
-      this.status = 200;
+      this.status = nextStatus;
       this.responseText = nextBody;
       handlers.forEach(fn => fn());
     };
@@ -122,7 +123,7 @@ function createPage(extension) {
     XMLHttpRequest: FakeXHR,
     fetch: async () => {
       const body = nextBody;
-      return { clone: () => ({ text: async () => body }) };
+      return { ok: nextStatus >= 200 && nextStatus < 300, clone: () => ({ text: async () => body }) };
     },
     addEventListener: (type, fn) => { if (type === 'message') listeners.push(fn); },
     postMessage: data => listeners.forEach(fn => fn({ source: window, data: structuredClone(data) })),
@@ -156,15 +157,17 @@ function createPage(extension) {
     window,
     sent,
     // The game requests `route` and receives `response`
-    async browse(route, response) {
+    async browse(route, response, { method = 'GET', status = 200 } = {}) {
       nextBody = JSON.stringify(response);
-      await window.fetch(`${route}?_=1&uid=2`);
+      nextStatus = status;
+      await window.fetch(`${route}?_=1&uid=2`, { method });
       return settle();
     },
-    async browseXHR(route, response) {
+    async browseXHR(route, response, { method = 'POST', status = 200 } = {}) {
       nextBody = JSON.stringify(response);
+      nextStatus = status;
       const xhr = new window.XMLHttpRequest();
-      xhr.open('POST', new URL(`${route}?_=1&uid=2`, GAME).href);
+      xhr.open(method, new URL(`${route}?_=1&uid=2`, GAME).href);
       xhr.send();
       return settle();
     },

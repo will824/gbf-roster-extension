@@ -3,7 +3,7 @@
 //   1. Open / focus the viewer tab when the extension icon is clicked
 //   2. Be the only writer of the roster: captures, imports and clears go
 //      through one queue
-//   3. Track scans, and delete items only after a complete one
+//   3. Track scans and remove stale items, including confirmed crate pickups
 //   4. Fetch the gbf.wiki DB for the viewer, and refuse tables that would
 //      empty the saved one
 //
@@ -17,6 +17,9 @@ const GAME_ORIGIN = 'https://game.granbluefantasy.jp';
 const WIKI_ORIGIN = 'https://gbf.wiki';
 const CATEGORIES  = ['characters', 'weapons', 'summons'];
 const PLACE_RE    = /^(inventory|stash:[\w-]+)$/;
+const CRATE_ID_RE = /^crate:\d{1,20}$/;
+const CRATE_PAGE_SIZE = 10;
+const MAX_PICKUP_IDS = 1000;
 const SCAN_TTL_MS = 60 * 60 * 1000;
 
 // Fields of an imported item that must be numbers, and fields shown as text
@@ -72,6 +75,11 @@ async function handleMessage(msg, sender) {
       await enqueue(() => handleItems(msg));
       return { ok: true };
 
+    case 'GBF_CRATE_RECEIVED':
+      if (!isFromGame(sender) || !isValidPickup(msg)) return refused;
+      await enqueue(() => handlePickup(msg.ids));
+      return { ok: true };
+
     case 'GBF_CLEAR':
       if (!isFromViewer(sender)) return refused;
       await enqueue(clearStore);
@@ -116,10 +124,56 @@ function isFromViewer(sender) {
   return sender?.id === chrome.runtime.id && String(sender.url).split(/[?#]/)[0] === VIEWER_URL;
 }
 
-function isValidCapture({ category, items, place }) {
-  return CATEGORIES.includes(category)
-    && Array.isArray(items)
-    && (place == null || (typeof place === 'string' && PLACE_RE.test(place)));
+function isCratePlace(place) {
+  return place === 'crate:list' || place === 'crate:term';
+}
+
+function hasCratePrefix(id) {
+  return typeof id === 'string' && id.startsWith('crate:');
+}
+
+function isCrateId(id) {
+  return typeof id === 'string' && CRATE_ID_RE.test(id);
+}
+
+function hasOnlyKeys(record, fields) {
+  return isRecord(record) && Object.keys(record).every(key => fields.includes(key));
+}
+
+function isCrateItem({ instance_id, master_id, image_id, rarity, number }) {
+  const isGameId = id => typeof id === 'string' && /^\d{1,20}$/.test(id);
+  return isCrateId(instance_id) && isGameId(master_id) && isGameId(image_id)
+    && typeof rarity === 'string' && /^[1-4]$/.test(rarity)
+    && Number.isSafeInteger(number) && number > 0;
+}
+
+function isValidCapture(msg) {
+  const { category, items, place, pagination, filtered } = msg;
+  if (!CATEGORIES.includes(category) || !Array.isArray(items)) return false;
+  if (!isCratePlace(place)) {
+    return (place == null || (typeof place === 'string' && PLACE_RE.test(place)))
+      && items.every(item => !hasCratePrefix(item?.instance_id));
+  }
+
+  if (category === 'characters' || items.length > CRATE_PAGE_SIZE
+      || !hasOnlyKeys(msg, ['type', 'category', 'items', 'place', 'pagination', 'filtered'])
+      || !items.every(item => hasOnlyKeys(item, ['instance_id', 'master_id', 'image_id', 'rarity', 'number'])
+        && isCrateItem(item))) return false;
+
+  // Mixed pages carry no pagination. Typed pages carry the shape needed by
+  // the scan, with null for a count the parser could not read.
+  if (pagination === undefined) return filtered === undefined && items.length > 0;
+  const countOrNull = n => n === null || (Number.isSafeInteger(n) && n >= 0);
+  return hasOnlyKeys(pagination, ['current', 'last', 'count', 'sort'])
+    && Number.isSafeInteger(pagination.current) && pagination.current > 0
+    && countOrNull(pagination.last) && countOrNull(pagination.count)
+    && pagination.sort === 'crate' && typeof filtered === 'boolean';
+}
+
+function isValidPickup(msg) {
+  const { ids } = msg;
+  return hasOnlyKeys(msg, ['type', 'ids']) && Array.isArray(ids)
+    && ids.length > 0 && ids.length <= MAX_PICKUP_IDS && ids.every(isCrateId);
 }
 
 // ── Write queue ────────────────────────────────────────────────────────────
@@ -227,8 +281,7 @@ async function importDatabase(data) {
 }
 
 // ── Places and scans ───────────────────────────────────────────────────────
-// A place is "inventory" or "stash:<id>". Items saved before places existed
-// are inventory items.
+// Items saved before places existed belong to the inventory.
 function placeOf(item) {
   return item.place || 'inventory';
 }
@@ -243,6 +296,8 @@ function upsertItems(stored, incoming, place, now) {
   incoming.forEach(item => {
     if (!item?.instance_id) return;
     const i = index.get(item.instance_id);
+    // An older import could have an arbitrary ID in the inventory or a stash.
+    if (i !== undefined && isCratePlace(place) && !isCratePlace(placeOf(items[i]))) return;
     if (i === undefined) {
       index.set(item.instance_id, items.length);
       items.push({ ...item, place: place || 'inventory', last_seen: now });
@@ -303,9 +358,59 @@ function isCount(n) {
   return Number.isInteger(n) && n >= 0;
 }
 
+function completeCratePage({ current, last, count }, items) {
+  if (count === 0) return current === 1 && last === 0 && items.length === 0;
+  if (count === null || last !== Math.ceil(count / CRATE_PAGE_SIZE) || current > last) return false;
+  const expected = Math.min(CRATE_PAGE_SIZE, count - (current - 1) * CRATE_PAGE_SIZE);
+  return items.length === expected && new Set(items.map(item => item.instance_id)).size === expected;
+}
+
+function unknownCrateStats(item) {
+  return { ...item, level: null, evolution: null, skill_level: null };
+}
+
 // ── Capture ────────────────────────────────────────────────────────────────
+// The queue orders pickup and page writes. Session storage keeps the IDs after
+// the worker sleeps, for as long as a tab could still deliver an old response.
+function pickupKey(id) {
+  return `picked_up:${id}`;
+}
+
+async function handlePickup(ids) {
+  const res = await chrome.storage.local.get(['weapons', 'summons', 'sync_enabled']);
+  if (res.sync_enabled === false) return;
+
+  const received = new Set(ids);
+  await chrome.storage.session.set(Object.fromEntries(ids.map(id => [pickupKey(id), true])));
+
+  const update = {};
+  for (const category of ['weapons', 'summons']) {
+    const items = res[category] || [];
+    const kept = items.filter(item => !isCratePlace(item?.place) || !received.has(item.instance_id));
+    if (kept.length !== items.length) update[category] = kept;
+  }
+  if (Object.keys(update).length) {
+    await chrome.storage.local.set({ ...update, last_updated: Date.now(), last_error: null });
+  }
+}
+
 async function handleItems({ category, items, place = null, pagination, filtered }) {
-  const res = await chrome.storage.local.get([category, 'scans', 'totals']);
+  const crate = isCratePlace(place);
+  const keys = [category, 'scans', 'totals'];
+  if (crate) keys.push('sync_enabled');
+  const res = await chrome.storage.local.get(keys);
+  if (crate) {
+    if (res.sync_enabled === false) return;
+    const pickedUp = items.length ? await chrome.storage.session.get(items.map(item => pickupKey(item.instance_id))) : {};
+    if (Object.keys(pickedUp).length) {
+      items = items.filter(item => !pickedUp[pickupKey(item.instance_id)]);
+      if (!items.length) return;
+      // An old response can add its other gifts, but its count and page
+      // coverage cannot describe the current crate.
+      pagination = undefined;
+    }
+    items = items.map(unknownCrateStats);
+  }
   const now = Date.now();
 
   // An import by an earlier version could save a null, or another entry that is
@@ -318,7 +423,7 @@ async function handleItems({ category, items, place = null, pagination, filtered
     last_error:   null,
   };
 
-  // Only inventory and stash pages say anything about a whole list.
+  // Mixed crate pages and pages without a known place have no pagination.
   if (place && pagination) {
     update[`pagination_${category}`] = { ...pagination, place, filtered: !!filtered };
   }
@@ -329,14 +434,14 @@ async function handleItems({ category, items, place = null, pagination, filtered
     const key      = `${category}/${place}`;
     const scans    = { ...res.scans };
     const totals   = { ...res.totals, [category]: { ...res.totals?.[category] } };
-    const readable = [current, last, count].every(isCount);
+    const readable = [current, last, count].every(isCount) && (!crate || completeCratePage(pagination, items));
     if (readable) totals[category][place] = count;
 
     if (!readable) {
       // A page that cannot be compared with the scan ends it.
       delete scans[key];
     } else if (place !== 'inventory' && current === 1 && count === 0 && items.length === 0) {
-      // A stash can be emptied by the game saying so; the inventory never is.
+      // A stash or crate category can be emptied by the game saying so.
       list = list.filter(item => placeOf(item) !== place);
       delete scans[key];
     } else {
@@ -394,8 +499,17 @@ function readAugment(augment) {
 }
 
 // The item as it will be saved, or null when it cannot be used
-function readItem(item) {
+function readItem(item, category) {
   if (!item || !isId(item.instance_id) || !isId(item.master_id)) return null;
+  if (isCratePlace(item.place)) {
+    if (category === 'characters' || !isCrateItem(item)) return null;
+    const { instance_id, master_id, image_id, rarity, number, place, last_seen, element } = item;
+    const clean = unknownCrateStats({ instance_id, master_id, image_id, rarity, number, place });
+    if (Number.isFinite(last_seen)) clean.last_seen = last_seen;
+    if (typeof element === 'string') clean.element = element;
+    return clean;
+  }
+  if (hasCratePrefix(item.instance_id) || (typeof item.place === 'string' && item.place.startsWith('crate:'))) return null;
 
   const clean = {
     ...item,
@@ -438,7 +552,7 @@ function readImport(data) {
       ignored.push(key);
       continue;
     }
-    lists[key] = data[key].map(readItem).filter(Boolean);
+    lists[key] = data[key].map(item => readItem(item, key)).filter(Boolean);
     skipped += data[key].length - lists[key].length;
     usable  += lists[key].length;
   }

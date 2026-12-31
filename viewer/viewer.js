@@ -71,6 +71,7 @@ function readItems(list) {
         .map(a => ({ skill_id: shown(a.skill_id), show_value: shown(a.show_value) }));
     }
     if (typeof copy.place !== 'string') delete copy.place;
+    if (isCratePlace(copy.place)) copy.level = copy.evolution = copy.skill_level = null;
     return copy;
   });
 }
@@ -414,6 +415,8 @@ const SCAN_TTL_MS = 60 * 60 * 1000;   // same as background.js
 function placeOf(item)     { return item.place || 'inventory'; }
 function isStashed(item)   { return placeOf(item).startsWith('stash:'); }
 function stashId(place)    { return place.slice('stash:'.length); }
+function isCratePlace(place) { return place === 'crate:list' || place === 'crate:term'; }
+function crateLabel(place) { return place === 'crate:term' ? 'Crate (time-limited)' : 'Crate'; }
 
 function placeCategory(item) {
   if (isStashed(item)) return 'stash';
@@ -487,17 +490,17 @@ function updatePageInfo() {
   };
 
   placesOf(activeTab).forEach(({ place, saved, total, hasScan }) => {
-    const stash  = place !== 'inventory';
-    const prefix = stash ? `Stash ${stashId(place)}: ` : '';
+    const inventory = place === 'inventory';
+    const prefix = inventory ? '' : isCratePlace(place) ? `${crateLabel(place)}: ` : `Stash ${stashId(place)}: `;
 
-    // Nothing to say about a place no list page was seen for, or an empty stash
-    if ((hasScan || total !== undefined) && !(stash && total === 0 && !saved)) {
+    // Nothing to say about a place no list page was seen for, or an empty stash or crate
+    if ((hasScan || total !== undefined) && !(!inventory && total === 0 && !saved)) {
       const status = scanStatus(activeTab, place);
-      if (stash) {
-        addNote(prefix + status.text, status.state);
-      } else {
+      if (inventory) {
         el.textContent = status.text;
         el.className = `page-info ${status.state}`;
+      } else {
+        addNote(prefix + status.text, status.state);
       }
     }
 
@@ -737,6 +740,7 @@ function render() {
 
   // Sort
   items = [...items].sort((a, b) => {
+    const knownStatsFirst = Number(isCratePlace(a.place)) - Number(isCratePlace(b.place));
     switch (activeSort) {
       case 'name': {
         const na = getName(activeTab, a.master_id) || idText(a.master_id);
@@ -746,10 +750,10 @@ function render() {
       case 'id':
         return idText(a.master_id).localeCompare(idText(b.master_id));
       case 'level':
-        return b.level - a.level || b.evolution - a.evolution;
+        return knownStatsFirst || b.level - a.level || b.evolution - a.evolution;
       case 'stars':
       default:
-        return (b.evolution - a.evolution) || (b.level - a.level);
+        return knownStatsFirst || b.evolution - a.evolution || b.level - a.level;
     }
   });
   countLabel.textContent = `${items.length} shown`;
@@ -776,11 +780,12 @@ const elementClass = element => ELEMENTS.includes(element) ? element : '';
 function makeCard(item, type) {
   const card = document.createElement('div');
   card.className = `card ${elementClass(getElement(type, item))}`;
+  const crate = isCratePlace(item.place);
 
   let imgSrc;
   if (type === 'characters') imgSrc = charImg(item.master_id, item.art_tier);
   else if (type === 'weapons') imgSrc = weaponImg(item.image_id || item.master_id);
-  else imgSrc = summonImg(item.master_id);
+  else imgSrc = summonImg(crate ? item.image_id || item.master_id : item.master_id);
 
   const img = document.createElement('img');
   img.className = 'card-img';
@@ -804,18 +809,20 @@ function makeCard(item, type) {
 
   const info    = document.createElement('div');
   info.className = 'card-info';
-  // repeat() throws on a negative count, so an odd uncap must not reach it
-  const evoNum  = Math.min(6, Math.max(0, Math.trunc(item.evolution) || 0));
-  const evoClass = evoNum >= 6 ? 'evo6' : evoNum >= 5 ? 'evo5' : 'evo4';
-  const evoStars = '★'.repeat(evoNum) + (evoNum < 6 ? '☆'.repeat(6 - evoNum) : '');
   const name    = getName(type, item.master_id);
   const charType = type === 'characters' ? getCharType(item.master_id) : null;
   const series  = getSeries(type, item.master_id);
 
   if (name) info.appendChild(makeEl('div', 'card-name', name));
   if (charType || series) info.appendChild(makeEl('div', 'card-series', charType || series));
-  info.appendChild(makeEl('div', `card-evo ${evoClass}`, evoStars));
-  info.appendChild(makeEl('div', 'card-level', `Lv ${item.level}${item.phase ? ' · P' + item.phase : ''}`));
+  if (!crate) {
+    // repeat() throws on a negative count, so an odd uncap must not reach it
+    const evoNum = Math.min(6, Math.max(0, Math.trunc(item.evolution) || 0));
+    const evoClass = evoNum >= 6 ? 'evo6' : evoNum >= 5 ? 'evo5' : 'evo4';
+    const evoStars = '★'.repeat(evoNum) + '☆'.repeat(6 - evoNum);
+    info.appendChild(makeEl('div', `card-evo ${evoClass}`, evoStars));
+    info.appendChild(makeEl('div', 'card-level', `Lv ${item.level}${item.phase ? ' · P' + item.phase : ''}`));
+  }
 
   const badges = makeEl('div', 'card-badges');
   const badge  = (kind, text) => badges.appendChild(makeEl('span', `badge ${kind}`, text));
@@ -835,6 +842,10 @@ function makeCard(item, type) {
     if (item.is_mypage)   badge('mypage', 'Main');
   }
   if (isStashed(item)) badge('stash', 'Stash');
+  if (crate) {
+    badge('crate', 'Crate');
+    if (item.number > 1) badge('quantity', `×${item.number}`);
+  }
   info.appendChild(badges);
   card.appendChild(info);
   card.addEventListener('click', () => showDetail(item, type, imgSrc));
@@ -864,7 +875,16 @@ function showDetail(item, type, imgSrc) {
   const cweapon = type === 'characters' ? getCharWeapon(item.master_id) : [];
 
   let rows = [];
-  if (type === 'characters') {
+  if (isCratePlace(item.place)) {
+    rows = [
+      ['Location',    crateLabel(item.place)],
+      ['Master ID',   item.master_id],
+      ['Series',      series || '—'],
+      ['Instance ID', item.instance_id],
+    ];
+    if (wtype) rows.push(['Type', wtype]);
+    if (item.number > 1) rows.push(['Quantity', item.number]);
+  } else if (type === 'characters') {
     rows = [
       ['Master ID',   item.master_id],
       ['Element',     item.element],

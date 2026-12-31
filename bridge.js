@@ -9,7 +9,7 @@ window.addEventListener('message', event => {
   // Only handle messages from the same page tagged with our sentinel.
   if (event.source !== window || !event.data?.__gbfRoster) return;
   // The page can post anything: relay captures only, never clear or fetch.
-  if (event.data.type !== 'GBF_ITEMS') return;
+  if (event.data.type !== 'GBF_ITEMS' && event.data.type !== 'GBF_CRATE_RECEIVED') return;
 
   const { __gbfRoster, ...msg } = event.data;
   try {

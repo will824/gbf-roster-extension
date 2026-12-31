@@ -2,18 +2,19 @@
 
 https://chromewebstore.google.com/detail/gbf-roster/ipabklkeidnhlijekjnokacjnomjjdpn
 
-A Chrome Extension (Manifest V3) that passively captures your Granblue Fantasy inventory — characters, weapons, and summons — as you browse the game, and displays everything in a rich viewer with filters, sorting, search, and detailed stat panels.
+A Chrome Extension (Manifest V3) that passively captures your Granblue Fantasy characters, weapons, and summons as you browse the game. It shows your roster with filters, sorting, search, and detailed stat panels.
 
 ---
 
 ## Features
 
 ### Capture
-- **Passive capture** — no manual steps; data arrives automatically as you scroll through inventory pages in the game
+- **Passive capture** — data arrives automatically as you browse inventory, stashes, and the crate in the game
 - **XHR + Fetch interception** — works regardless of which network path the game uses
-- **Only item lists are read** — inventory, stash, party and weapon enhancement material pages; other game responses are left alone
+- **Item capture** — reads inventory, stash, party, weapon enhancement material and crate lists, plus crate pick-up confirmations
 - **Sync toggle** — pause and resume capture at any time from the viewer header without reloading
 - **Stashes** — weapons and summons in a stash are kept alongside your inventory, labelled, and scanned separately
+- **Crate** — weapons and summons from the gift box have a **Crate** label and count towards the roster totals
 - **Scan status** — shows how many pages of a scan have been seen, and a "Last full sync" timestamp per category once a complete inventory scan has been done
 
 ### Viewer
@@ -26,10 +27,10 @@ A Chrome Extension (Manifest V3) that passively captures your Granblue Fantasy i
 **All tabs**
 
 - **Element pills** — Fire, Water, Earth, Wind, Light, Dark (items with unknown element pass through all filters so they are never silently hidden)
-- **Uncap (★) dropdown** — filter by 0★ through 6★
+- **Uncap (★) dropdown** — filter by 0★ through 6★. Crate items appear under **All ★**.
 - **Rarity dropdown** — SSR / SR / R / N
 - **"In Use" pill** — show only items currently equipped in a party
-- **Sort** — by Stars (uncap, default), Level, Name, or Master ID
+- **Sort** — by Stars (uncap, default), Level, Name, or Master ID. Crate items come last when sorting by Stars or Level.
 - **Free-text search** — matches name, Master ID, or instance ID
 
 **Tab-specific filters**
@@ -38,11 +39,11 @@ A Chrome Extension (Manifest V3) that passively captures your Granblue Fantasy i
 - **Weapons** — weapon type (Sword, Dagger, Axe, etc.)
 - **Weapons and Summons** — series from the database and **Inventory**, **Stash**, and **Crate** place pills. The pills appear when the tab has items in at least two places, with a pill for each place represented. Select one or more to show items in any selected place. With no pills selected, items from every place are shown.
 
-When a roster-based dropdown loses its selected option, it returns to "All". When a selected place runs out of items, its pill turns off.
+When a roster-based dropdown loses its selected option, it returns to "All". When a selected place runs out of items, its pill turns off. All place selections clear if the pills are hidden.
 
 ### Card View
 - **Full / Compact toggle** — switch between large cards and a dense grid
-- **Badges** — Ring, arousal tier of characters (Tx), Party / Main, Phase (Px), Arousal level of weapons (Ax), Augment bonus, Quality (Qx) and Stash, shown directly on cards
+- **Badges** — Ring, arousal tier of characters (Tx), Party / Main, Phase (Px), Arousal level of weapons (Ax), Augment bonus, Quality (Qx), Stash and Crate, shown directly on cards
 - **Images load as you scroll**, so a large list does not request them all at once
 - **Element-coloured borders** — cards are visually colour-coded by element
 
@@ -53,6 +54,7 @@ When a roster-based dropdown loses its selected option, it returns to "All". Whe
 - **Weapons**: element, uncap, level, phase, skill level, series, type, arousal (level / max / form), bonus ATK/HP, skill icon names, augment list, in-use status, instance ID, last synced
 - **Summons**: element, uncap, level, phase, quality, series, main/sub status, premium flag, in-use status, instance ID, last synced
 - **Weapons and summons in a stash** also show the stash's number
+- **Weapons and summons in the crate** show their location, including whether they are time-limited. A gift with multiple copies has one card with a quantity. The game gives no level, uncap, or skill level for gifts in the crate.
 
 ### Database Enrichment
 - Imported, captured and wiki values are always shown as plain text; HTML entities in wiki names are decoded
@@ -95,17 +97,18 @@ Either way, reload a game tab that was already open when you installed or update
 2. Click the GBF Roster icon to open the viewer tab (keep it open in a second tab)
 3. Navigate to your **Characters**, **Weapons**, or **Summons** inventory in the game, start at page 1 and go through all pages — data is captured automatically
 4. Open your weapon and summon stashes too, if you use them
-5. Use the filters, dropdowns, and search bar in the viewer to explore your roster
+5. For the first crate scan, open the game's gift box. Browse from page 1 through the last page of **Weapons**, then **Summons**, with the in-game filter off. Repeat for the time-limited gifts.
+6. Use the filters, dropdowns, and search bar in the viewer to explore your roster
 
 > **Tip:** Browse without any in-game filter active. Filtered pages add and update items but do not count towards a scan.
 
 ---
 
-## Scans, stashes and used-up items
+## Scans, stashes, and the crate
 
-Browsing the game adds and updates items at any time. **Removing** an item takes a complete scan, because the game only says what is on the page you are looking at.
+Browsing the game adds and updates items. A complete scan can remove stale items. An empty stash or crate list and a confirmed crate pick-up can also remove items.
 
-**A scan** covers one category in one place: your inventory, or one stash.
+A scan covers one category in one place. For weapons and summons, the inventory, each stash, and each crate tab are scanned separately.
 
 - Opening page 1 of an unfiltered list starts a scan. The other pages may follow in any order.
 - It is complete once every page has been seen and at least as many different items as the game says the list holds.
@@ -119,6 +122,12 @@ Browsing the game adds and updates items at any time. **Removing** an item takes
 - An inventory scan never removes an item the viewer knows is in a stash. A scan of one stash removes items from that stash only.
 - Moving an item moves it in the viewer the next time you see it in its new place. If you complete an inventory scan before opening the stash you moved it to, it disappears until you open that stash.
 - If you empty a stash, open it: its items are removed. An empty inventory list never removes anything.
+
+**Crate**
+
+- The crate's **Everything** tab and filtered pages add and update weapons and summons. For a scan, use the unfiltered **Weapons** or **Summons** list. Gifts with and without a time limit are scanned separately.
+- A complete crate scan removes missing gifts from that category and crate tab. If its unfiltered first page reports an empty list, the viewer clears that category and tab. Inventory and stash items have their own scans.
+- While syncing, a confirmed pick-up removes the gift from the viewer. Browse the inventory page where it lands to capture the item under its new ID. After a pick-up changes the count during a scan, start again from page 1. If capture was paused when you picked up the item, scan the crate again to remove the stale gift.
 
 Party and weapon enhancement material screens add and update your items without moving or removing them. Other lists, such as support summons, are ignored.
 
@@ -143,7 +152,7 @@ If saving fails, the viewer shows the error until the next successful save.
 
 ## Importing
 
-**Roster files.** The Import button accepts roster exports, including those from version 1.1.0. Items you already have are never changed. An item needs an instance ID and a master ID; an item without them is skipped, and level, uncap and other numbers that are not numbers become 0. Only text and numbers are read as values. The viewer reports `N added, N already there, N skipped`.
+**Roster files.** The Import button accepts roster exports, including versions 1.1.0 and 1.2.0. Items you already have are never changed. An item needs an instance ID and a master ID. Invalid numeric stats become 0 for inventory and stash items. Crate items keep their place, quantity, and unknown stats. The viewer reports `N added, N already there, N skipped`.
 
 **Database files** replace a table only if the new one has at least one row with a numeric ID. Otherwise the saved table is kept, and the viewer says which table was refused and why. Rows without a numeric ID are left out and counted, and the same applies to a sync from gbf.wiki.
 
@@ -200,7 +209,7 @@ With Node.js installed, run `node --test tests/` in the project folder. There is
 |---|---|
 | `storage` | Persist captured roster, scan state, and DB cache locally; keep the session count until the browser closes |
 | `tabs` | Open / focus the viewer tab on icon click |
-| `game.granbluefantasy.jp` | Inject content scripts to intercept inventory API calls |
+| `game.granbluefantasy.jp` | Inject content scripts to read the relevant item lists and crate pick-up confirmations |
 | `gbf.wiki` | Background fetch of DB data (bypasses CORS restrictions on the viewer page) |
 
 ---

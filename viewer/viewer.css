@@ -497,7 +497,7 @@ h1 span { color: var(--gold); }
 .badge.phase   { background: rgba(200,168,75,.2);  color: var(--gold);        border: 1px solid rgba(200,168,75,.35); }
 .badge.augment { background: rgba(100,255,180,.2); color: #88ffcc;            border: 1px solid rgba(100,255,180,.35); }
 .badge.quality { background: rgba(180,100,255,.2); color: #cc88ff;            border: 1px solid rgba(180,100,255,.35); }
-.badge.stash   { background: rgba(159,176,212,.2); color: var(--text-bright); border: 1px solid rgba(159,176,212,.45); }
+.badge.stash, .badge.crate, .badge.quantity { background: rgba(159,176,212,.2); color: var(--text-bright); border: 1px solid rgba(159,176,212,.45); }
 .badge.mypage  { background: rgba(255,220,50,.2);  color: #ffdd44;            border: 1px solid rgba(255,220,50,.35); }
 
 .in-use-dot {

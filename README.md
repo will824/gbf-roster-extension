@@ -47,8 +47,8 @@ When a roster-based dropdown loses its selected option, it returns to "All". Whe
 ### Card View
 - **Full / Compact toggle** — switch between large cards and a dense grid
 - **Wide cards** — each shows the item's whole picture, its name, series or character type, level and stars
-- **Element** — a gem on the picture and an edge in the element's colour
-- **Labels** — **In use**, **Stash** and **Crate** (with the quantity of a gift with several copies) on the picture. A gift in the crate says **No level yet**
+- **Element** — an edge in the element's colour; the game's picture carries the element icon. If a picture cannot load, the card shows the element's gem with the name
+- **Labels** — **In use**, **Stash** and **Crate** (with the quantity of a gift with several copies) in the top left corner of the picture, clear of the game's element icon and rarity. A gift in the crate says **No level yet**
 - **Badges** — Ring, arousal tier of characters (Tx), Party / Main, Phase (Px), Arousal level of weapons (Ax), Augment bonus, Quality (Qx)
 - **Images load as you scroll**, so a large list does not request them all at once
 

@@ -464,19 +464,12 @@ function scanStatus(category, place) {
     return { text: '✓ All captured — scroll again for new items', state: 'complete' };
   }
   let text = '⚠ No scan in progress — open page 1 and go through every page';
-  if (scan && Date.now() - scan.start > SCAN_TTL_MS) {
+  // An open scan of an earlier version has no `seen`: background.js cannot continue it
+  const seen = scan?.seen && Object.keys(scan.seen).length;
+  if (seen && Date.now() - scan.start > SCAN_TTL_MS) {
     text = '⚠ Scan expired — open page 1 to start again';
-  } else if (scan?.last > 0) {
-    const seen  = scan.pages.filter(p => Number.isInteger(p) && p >= 1 && p <= scan.last).length;
-    const pages = `⚠ ${seen} of ${scan.last} pages`;
-    if (seen < scan.last) {
-      text = `${pages} — scroll to load remaining`;
-    } else if (scan.count == null) {
-      text = `${pages}, but the game gave no item total — open page 1 to scan again`;
-    } else {
-      const ids = scan.ids || Object.values(scan.seen || {}).flatMap(page => page.ids);   // `ids`: before 1.3.0
-      text = `${pages}, but only ${ids.length} of ${scan.count} items — open page 1 to scan again`;
-    }
+  } else if (seen < scan?.last) {
+    text = `⚠ ${seen} of ${scan.last} pages — scroll to load remaining`;
   }
   return { text, state: 'incomplete' };
 }

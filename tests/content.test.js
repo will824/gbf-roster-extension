@@ -77,6 +77,7 @@ function createWindow() {
       const body = net.body;
       const bodyError = net.bodyError;
       net.response = {
+        ok: net.status >= 200 && net.status < 300,
         clone: () => {
           if (net.cloneError) throw net.cloneError;
           seen.cloned++;

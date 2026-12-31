@@ -37,6 +37,8 @@
         return { crate: true, place: `crate:${m[1]}`, category: CRATE_CATEGORY[m[2]], page, filtered: m[3] !== '0' };
       }
     }
+    // The game asks for its lists with either method; no other one reads a list
+    if (method !== 'GET' && method !== 'POST') return null;
     if ((m = path.match(/^\/(npc|weapon|summon)\/list\/(\d+)\/?$/))) {
       return { category: CATEGORY[m[1]], place: 'inventory', page: Number(m[2]) };
     }
@@ -69,7 +71,7 @@
     const origSend = xhr.send.bind(xhr);
     xhr.open = (m, u, ...a) => { url = u; method = String(m); return origOpen(m, u, ...a); };
     function onStateChange() {
-      if (xhr.readyState !== 4 || xhr.status !== 200) return;
+      if (xhr.readyState !== 4 || xhr.status < 200 || xhr.status > 299) return;
       try {
         const route = captureRoute(url, method);
         if (route) handleResponse(route, xhr.responseText);
@@ -96,7 +98,7 @@
     // The page gets its response whatever happens here
     try {
       const route = captureRoute(input?.url || String(input), String(init?.method ?? input?.method ?? 'GET'));
-      if (route && (!(route.crate || route.cratePickup) || res.ok)) {
+      if (route && res.ok) {
         res.clone().text().then(t => handleResponse(route, t)).catch(() => {});
       }
     } catch (_) {}
@@ -105,7 +107,7 @@
 
   // ── Router ──────────────────────────────────────────────────────────────────
   function handleResponse(route, text) {
-    if (!text || text[0] !== '{') return;
+    if (!/^[ \t\r\n]*\{/.test(text)) return;
     const data = JSON.parse(text);
     if (route.cratePickup) return handlePickup(data);
     if (route.crate) return handleCratePage(route, data);

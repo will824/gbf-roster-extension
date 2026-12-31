@@ -157,14 +157,14 @@ function createPage(extension) {
     window,
     sent,
     // The game requests `route` and receives `response`
-    async browse(route, response, { method = 'GET', status = 200 } = {}) {
-      nextBody = JSON.stringify(response);
+    async browse(route, response, { method = 'GET', status = 200, raw = JSON.stringify(response) } = {}) {
+      nextBody = raw;
       nextStatus = status;
       await window.fetch(`${route}?_=1&uid=2`, { method });
       return settle();
     },
-    async browseXHR(route, response, { method = 'POST', status = 200 } = {}) {
-      nextBody = JSON.stringify(response);
+    async browseXHR(route, response, { method = 'POST', status = 200, raw = JSON.stringify(response) } = {}) {
+      nextBody = raw;
       nextStatus = status;
       const xhr = new window.XMLHttpRequest();
       xhr.open(method, new URL(`${route}?_=1&uid=2`, GAME).href);

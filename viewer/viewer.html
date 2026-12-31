@@ -106,18 +106,18 @@
       <button class="tab" data-tab="summons">Summons</button>
     </div>
 
-    <div class="filter-group" id="element-filters">
-      <button class="pill all active" data-el="all">All</button>
-      <button class="pill fire"  data-el="fire">🔥</button>
-      <button class="pill water" data-el="water">💧</button>
-      <button class="pill earth" data-el="earth">🌿</button>
-      <button class="pill wind"  data-el="wind">🌪</button>
-      <button class="pill light" data-el="light">✨</button>
-      <button class="pill dark"  data-el="dark">🌑</button>
+    <div class="filter-group" id="element-filters" role="group" aria-label="Element">
+      <button class="pill all active" data-el="all" aria-label="All elements" aria-pressed="true">All</button>
+      <button class="pill fire"  data-el="fire"  aria-label="Fire"  aria-pressed="false">🔥</button>
+      <button class="pill water" data-el="water" aria-label="Water" aria-pressed="false">💧</button>
+      <button class="pill earth" data-el="earth" aria-label="Earth" aria-pressed="false">🌿</button>
+      <button class="pill wind"  data-el="wind"  aria-label="Wind"  aria-pressed="false">🌪</button>
+      <button class="pill light" data-el="light" aria-label="Light" aria-pressed="false">✨</button>
+      <button class="pill dark"  data-el="dark"  aria-label="Dark"  aria-pressed="false">🌑</button>
     </div>
 
     <div class="filter-group" id="evo-filters">
-      <select id="evo-select" class="filter-select">
+      <select id="evo-select" class="filter-select" aria-label="Stars">
         <option value="all">All ★</option>
         <option value="6">6★</option>
         <option value="5">5★</option>
@@ -129,22 +129,27 @@
       </select>
     </div>
 
-    <div class="filter-group" id="extra-filters">
-      <button class="pill all" data-extra="used">In Use</button>
-      <button class="pill all" data-extra="ring" id="ring-filter">Ring</button>
-      <button class="pill all" data-extra="hide-stash" id="stash-filter" style="display:none">Hide Stash</button>
+    <div class="filter-group" id="extra-filters" role="group" aria-label="Item status">
+      <button class="pill all" data-extra="used" aria-pressed="false">In Use</button>
+      <button class="pill all" data-extra="ring" id="ring-filter" aria-pressed="false">Ring</button>
+    </div>
+
+    <div class="filter-group hidden" id="place-filters" role="group" aria-label="Place">
+      <button class="pill all" data-place="inventory" aria-pressed="false">Inventory</button>
+      <button class="pill all" data-place="stash" aria-pressed="false">Stash</button>
+      <button class="pill all" data-place="crate" aria-pressed="false">Crate</button>
     </div>
 
     <!-- Dynamic dropdowns injected by JS -->
-    <div class="filter-group" id="char-type-wrap"     style="display:none"><select id="char-type-select"   class="filter-select"></select></div>
-    <div class="filter-group" id="char-race-wrap"     style="display:none"><select id="char-race-select"   class="filter-select"></select></div>
-    <div class="filter-group" id="char-weapon-wrap"   style="display:none"><select id="char-weapon-select" class="filter-select"></select></div>
-    <div class="filter-group" id="type-filter-wrap"   style="display:none"><select id="type-select"        class="filter-select"></select></div>
-    <div class="filter-group" id="series-filter-wrap" style="display:none"><select id="series-select"      class="filter-select"></select></div>
-    <div class="filter-group" id="rarity-filter-wrap"><select id="rarity-select" class="filter-select"></select></div>
+    <div class="filter-group" id="char-type-wrap"     style="display:none"><select id="char-type-select"   class="filter-select" aria-label="Character type"></select></div>
+    <div class="filter-group" id="char-race-wrap"     style="display:none"><select id="char-race-select"   class="filter-select" aria-label="Race"></select></div>
+    <div class="filter-group" id="char-weapon-wrap"   style="display:none"><select id="char-weapon-select" class="filter-select" aria-label="Weapon speciality"></select></div>
+    <div class="filter-group" id="type-filter-wrap"   style="display:none"><select id="type-select"        class="filter-select" aria-label="Weapon type"></select></div>
+    <div class="filter-group" id="series-filter-wrap" style="display:none"><select id="series-select"      class="filter-select" aria-label="Series"></select></div>
+    <div class="filter-group" id="rarity-filter-wrap"><select id="rarity-select" class="filter-select" aria-label="Rarity"></select></div>
 
     <div class="filter-group">
-      <select id="sort-select" class="filter-select">
+      <select id="sort-select" class="filter-select" aria-label="Sort">
         <option value="stars">Sort: Stars</option>
         <option value="level">Sort: Level</option>
         <option value="name">Sort: Name</option>
@@ -162,7 +167,7 @@
     </div>
 
     <div class="search-wrap">
-      <input type="text" id="search" placeholder="Search by name or ID…">
+      <input type="text" id="search" aria-label="Search by name or ID" placeholder="Search by name or ID…">
     </div>
   </div>
 

@@ -18,7 +18,8 @@ let lastError   = null;   // last failed save, until the next good one
 let activeTab    = 'characters';
 let activeEl     = 'all';
 let activeEvo    = 'all';
-let activeExtra  = new Set();
+const activeExtra  = new Set();
+const activePlaces = new Set();
 let activeSeries = 'all';
 let activeType   = 'all';
 let activeRace   = 'all';
@@ -414,6 +415,12 @@ function placeOf(item)     { return item.place || 'inventory'; }
 function isStashed(item)   { return placeOf(item).startsWith('stash:'); }
 function stashId(place)    { return place.slice('stash:'.length); }
 
+function placeCategory(item) {
+  if (isStashed(item)) return 'stash';
+  if (placeOf(item).startsWith('crate')) return 'crate';
+  return 'inventory';
+}
+
 // Status of the current scan of one place of a category
 function scanStatus(category, place) {
   const scan = scans[`${category}/${place}`];
@@ -528,6 +535,11 @@ function updateStats() {
 }
 
 // ── Tabs ────────────────────────────────────────────────────────────────────
+function setPillPressed(pill, pressed) {
+  pill.classList.toggle('active', pressed);
+  pill.setAttribute('aria-pressed', String(pressed));
+}
+
 document.querySelectorAll('.tab').forEach(btn => {
   btn.addEventListener('click', () => {
     document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
@@ -536,11 +548,10 @@ document.querySelectorAll('.tab').forEach(btn => {
     activeEl = activeEvo = activeSeries = activeType = activeRace = activeWeapon = activeRarity = 'all';
     activeSort = 'stars';
     activeExtra.clear();
-    document.querySelectorAll('[data-el]').forEach(p  => p.classList.toggle('active', p.dataset.el  === 'all'));
-    document.querySelectorAll('[data-extra]').forEach(p => p.classList.remove('active'));
+    activePlaces.clear();
+    document.querySelectorAll('[data-el]').forEach(p => setPillPressed(p, p.dataset.el === 'all'));
+    document.querySelectorAll('[data-extra]').forEach(p => setPillPressed(p, false));
     document.getElementById('evo-select').value = 'all';
-    document.getElementById('ring-filter').style.display = activeTab === 'characters' ? '' : 'none';
-    document.getElementById('stash-filter').style.display = activeTab === 'characters' ? 'none' : '';
     document.getElementById('sort-select').value = 'stars';
     redraw();
   });
@@ -551,7 +562,7 @@ document.getElementById('element-filters').addEventListener('click', e => {
   const pill = e.target.closest('[data-el]');
   if (!pill) return;
   activeEl = pill.dataset.el;
-  document.querySelectorAll('[data-el]').forEach(p => p.classList.toggle('active', p.dataset.el === activeEl));
+  document.querySelectorAll('[data-el]').forEach(p => setPillPressed(p, p.dataset.el === activeEl));
   render();
 });
 
@@ -566,10 +577,35 @@ document.getElementById('extra-filters').addEventListener('click', e => {
   const pill = e.target.closest('[data-extra]');
   if (!pill) return;
   const key = pill.dataset.extra;
-  if (activeExtra.has(key)) { activeExtra.delete(key); pill.classList.remove('active'); }
-  else { activeExtra.add(key); pill.classList.add('active'); }
+  if (activeExtra.has(key)) activeExtra.delete(key);
+  else activeExtra.add(key);
+  setPillPressed(pill, activeExtra.has(key));
   render();
 });
+
+// ── Place pills ────────────────────────────────────────────────────────────
+const placeFilters = document.getElementById('place-filters');
+placeFilters.addEventListener('click', e => {
+  const pill = e.target.closest('[data-place]');
+  if (!pill) return;
+  const place = pill.dataset.place;
+  if (activePlaces.has(place)) activePlaces.delete(place);
+  else activePlaces.add(place);
+  setPillPressed(pill, activePlaces.has(place));
+  render();
+});
+
+function rebuildPlaceFilters(items) {
+  const available = new Set(items.map(placeCategory));
+  placeFilters.classList.toggle('hidden', available.size < 2);
+  placeFilters.querySelectorAll('[data-place]').forEach(pill => {
+    const place = pill.dataset.place;
+    const hasItems = available.has(place);
+    if (!hasItems) activePlaces.delete(place);
+    pill.classList.toggle('hidden', !hasItems);
+    setPillPressed(pill, activePlaces.has(place));
+  });
+}
 
 // ── Dynamic selects ────────────────────────────────────────────────────────
 document.getElementById('series-select').addEventListener('change',      e => { activeSeries = e.target.value; render(); });
@@ -628,24 +664,24 @@ function rebuildDynamicFilters() {
   document.getElementById('char-type-wrap').style.display   = isChar ? '' : 'none';
   document.getElementById('char-race-wrap').style.display   = isChar ? '' : 'none';
   document.getElementById('char-weapon-wrap').style.display = isChar ? '' : 'none';
+  document.getElementById('ring-filter').style.display      = isChar ? '' : 'none';
 
   if (isChar) {
     activeType   = buildSelect('char-type-select',   collectUnique(items, i => getCharType(i.master_id)),   activeType,   'All Types');
     activeRace   = buildSelect('char-race-select',   collectUnique(items, i => getCharRace(i.master_id)),   activeRace,   'All Races');
-    activeWeapon = buildSelect('char-weapon-select', collectUnique(items, i => getCharWeapon(i.master_id)), activeWeapon, 'All Weapons');
+    activeWeapon = buildSelect('char-weapon-select', collectUnique(items, i => getCharWeapon(i.master_id)), activeWeapon, 'All Weapon Specialities');
   }
 
-  const typeWrap = document.getElementById('type-filter-wrap');
-  typeWrap.style.display = isWeapon ? '' : 'none';
+  document.getElementById('type-filter-wrap').style.display = isWeapon ? '' : 'none';
   if (isWeapon) {
     const opts = collectUnique(items, i => getWeaponType(i.image_id || i.master_id));
     activeType = buildSelect('type-select', opts, activeType, 'All Types');
-    if (!opts.length) typeWrap.style.display = 'none';
   }
 
+  document.getElementById('series-filter-wrap').style.display = isChar ? 'none' : '';
   const seriesOpts = isChar ? [] : collectUnique(items, i => getSeries(activeTab, i.master_id));
-  document.getElementById('series-filter-wrap').style.display = seriesOpts.length ? '' : 'none';
   activeSeries = buildSelect('series-select', seriesOpts, activeSeries, 'All Series');
+  rebuildPlaceFilters(isChar ? [] : items);
 
   // Rarity — all tabs; read from DB label with fallback to item's own numeric rarity field
   const rarityOrder = ['SSR', 'SR', 'R', 'N'];
@@ -672,7 +708,7 @@ function render() {
   if (activeEvo !== 'all')   items = items.filter(i => String(i.evolution) === activeEvo);
   if (activeExtra.has('used')) items = items.filter(i => i.is_used);
   if (activeExtra.has('ring')) items = items.filter(i => i.has_npcaugment);
-  if (activeExtra.has('hide-stash')) items = items.filter(i => !isStashed(i));
+  if (activePlaces.size) items = items.filter(i => activePlaces.has(placeCategory(i)));
   if (activeSeries !== 'all') items = items.filter(i => getSeries(activeTab, i.master_id) === activeSeries);
 
   if (activeTab === 'characters') {
@@ -834,7 +870,7 @@ function showDetail(item, type, imgSrc) {
       ['Level',       item.level],
       ['Type',        ctype || '—'],
       ['Race',        crace.length  ? crace.join(', ')  : '—'],
-      ['Weapon',      cweapon.length ? cweapon.join(', ') : '—'],
+      ['Weapon Speciality', cweapon.length ? cweapon.join(', ') : '—'],
       ['Arousal',     item.arousal_level > 0 ? `Level ${item.arousal_level}` : '—'],
       ['Ring',        item.has_npcaugment ? '✓' : '—'],
       ['In Use',      item.is_used ? '✓' : '—'],

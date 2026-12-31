@@ -22,18 +22,23 @@ A Chrome Extension (Manifest V3) that passively captures your Granblue Fantasy i
 - **Header stats** — total count per category, and the items captured as new since the browser started ("This Session"; Clear resets it, imports do not count)
 
 ### Filters & Sorting
+
+**All tabs**
+
 - **Element pills** — Fire, Water, Earth, Wind, Light, Dark (items with unknown element pass through all filters so they are never silently hidden)
 - **Uncap (★) dropdown** — filter by 0★ through 6★
-- **Rarity dropdown** — SSR / SR / R / N (available on all three tabs)
-- **Series dropdown** — weapons and summons only; populated dynamically from DB data
-- **Weapon type dropdown** — Sword, Dagger, Axe, etc. (weapons tab)
-- **Character type / race / weapon dropdowns** — three independent dropdowns for character-specific attributes (characters tab)
+- **Rarity dropdown** — SSR / SR / R / N
 - **"In Use" pill** — show only items currently equipped in a party
-- **"Hide Stash" pill** — hide weapons and summons that are in a stash (weapons and summons tabs)
-- **"Ring" pill** — show only characters who have the NPC augment (star ring) unlocked (characters tab)
 - **Sort** — by Stars (uncap, default), Level, Name, or Master ID
 - **Free-text search** — matches name, Master ID, or instance ID
-- A filter goes back to "All" when no item has its chosen value any more, for example after a clean-up
+
+**Tab-specific filters**
+
+- **Characters** — character type, race, weapon speciality, and the **Ring** pill for characters with the NPC augment (star ring) unlocked
+- **Weapons** — weapon type (Sword, Dagger, Axe, etc.)
+- **Weapons and Summons** — series from the database and **Inventory**, **Stash**, and **Crate** place pills. The pills appear when the tab has items in at least two places, with a pill for each place represented. Select one or more to show items in any selected place. With no pills selected, items from every place are shown.
+
+When a roster-based dropdown loses its selected option, it returns to "All". When a selected place runs out of items, its pill turns off.
 
 ### Card View
 - **Full / Compact toggle** — switch between large cards and a dense grid
@@ -44,14 +49,14 @@ A Chrome Extension (Manifest V3) that passively captures your Granblue Fantasy i
 ### Detail Panel
 - Click any card to open a slide-in panel with the item's artwork (its name, if the image cannot load) and a full stat table; `Esc` closes it
 - **Wiki Page link** — opens the gbf.wiki article for that item directly
-- **Characters**: element, uncap, level, type, race, weapon proficiency, arousal level, ring status, in-use status, instance ID, last synced
+- **Characters**: element, uncap, level, type, race, weapon speciality, arousal level, ring status, in-use status, instance ID, last synced
 - **Weapons**: element, uncap, level, phase, skill level, series, type, arousal (level / max / form), bonus ATK/HP, skill icon names, augment list, in-use status, instance ID, last synced
 - **Summons**: element, uncap, level, phase, quality, series, main/sub status, premium flag, in-use status, instance ID, last synced
 - **Weapons and summons in a stash** also show the stash's number
 
 ### Database Enrichment
 - Imported, captured and wiki values are always shown as plain text; HTML entities in wiki names are decoded
-- Pulls names, element, series, type, race, weapon proficiency, rarity, and wiki page name from the [gbf.wiki](https://gbf.wiki) Cargo API
+- Pulls names, element, series, type, race, weapon speciality, rarity, and wiki page name from the [gbf.wiki](https://gbf.wiki) Cargo API
 - Per-table sync buttons with entry count and "last synced X ago" timestamps
 - Cached in `chrome.storage.local` — a table is downloaded when you open the viewer without it, and again only when you click Sync
 - Automatically enriches element on newly captured items using cached DB data

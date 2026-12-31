@@ -5,6 +5,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { createExtension, createPage, VIEWER_SENDER } = require('./harness');
+const { openViewer } = require('./dom');
 const { entry, listPage, inventoryPath, stashPath, browseInventory } = require('./game');
 
 const MINUTE = 60 * 1000;
@@ -54,6 +55,83 @@ test('saved duplicates become one item at the next save, with its place and deta
       sold_price: '0', is_locked: true, note: 'x', rarity: '4', last_seen: 9,
     });
   }
+});
+
+// ── Copies with different masters ──────────────────────────────────────────
+
+const BOW = saved(42, { place: 'stash:7', master_id: '1041234567', level: 140, skill_level: '18' });
+const AXE = saved('42', { master_id: '1047654321', image_id: '1047654321', level: 77, last_seen: 5 });
+const pair = (...more) => createExtension({ weapons: [structuredClone(BOW), structuredClone(AXE), ...more] });
+const copies = ext => ext.data.weapons.filter(i => String(i.instance_id) === '42');
+const row42 = (id, param) => ({ param: { id: 42, ...param }, master: id ? { id } : {} });
+
+test('copies with different masters are kept as they are', async () => {
+  const ext = pair(saved('b'));
+  const page = createPage(ext);
+
+  await page.browse('/party/weapon/1', { list: [entry('weapon', '200')] });
+  assert.deepEqual(copies(ext), [BOW, AXE]);
+  // a row that does not say which one it is changes neither
+  await page.browse('/party/weapon/1', { list: [row42(null, { level: 1 })] });
+  assert.deepEqual(copies(ext), [BOW, AXE]);
+  // an import knows the ID already
+  const answer = await ext.send({ type: 'GBF_IMPORT', data: { weapons: [saved('42', { level: 1 })] } }, VIEWER_SENDER);
+  assert.deepEqual([answer.added, answer.existing], [0, 1]);
+  assert.deepEqual(copies(ext), [BOW, AXE]);
+
+  // a row with the master of one of them updates that one only
+  for (const [master, level] of [['1041234567', 141], ['1047654321', 78]]) {
+    await page.browse('/party/weapon/1', { list: [row42(master, { level })] });
+  }
+  assert.deepEqual(copies(ext).map(i => [i.master_id, i.level, i.place, i.skill_level]),
+    [['1041234567', 141, 'stash:7', '18'], ['1047654321', 78, 'inventory', undefined]]);
+});
+
+test('a missing master ID, or zeros before it, make no difference between copies', async () => {
+  for (const master_id of [undefined, null, '', '0', '01040000000', 1040000000]) {
+    const ext = createExtension({ weapons: [saved(42, { place: 'stash:7' }), saved('42', { master_id })] });
+    await createPage(ext).browse('/party/weapon/1', { list: [entry('weapon', 'other')] });
+    assert.deepEqual(byId(ext).slice(0, 1), [['42', 'stash:7', 90]]);
+    assert.equal(ext.data.weapons.length, 2);
+  }
+});
+
+test('no scan and no empty list removes a copy with another master, everything else as usual', async () => {
+  for (const place of ['inventory', 'stash:7']) {
+    for (const seen of [[], ['42']]) {
+      const ext = pair(saved('keep', { place }), saved('gone', { place }), saved('gone too', { place }));
+      const page = createPage(ext);
+      ext.clock.now += MINUTE;
+      const path = place === 'inventory' ? inventoryPath('weapon', 1) : stashPath('weapon', '7', 1);
+      const list = ['keep', ...seen];
+      const response = listPage('weapon', list, 1);
+      if (seen.length) response.list[1] = row42('1041234567');
+
+      await page.browse(path, response);
+      assert.equal(copies(ext).length, 2);
+      assert.deepEqual(ext.data.weapons.map(i => i.instance_id).filter(id => String(id) !== '42'), ['keep']);
+
+      if (place === 'inventory') continue;
+      await page.browse(path, listPage('weapon', [], 1));
+      assert.deepEqual(ext.data.weapons.map(i => String(i.instance_id)), ['42', '42']);
+    }
+  }
+});
+
+test('the viewer shows and exports both copies', async () => {
+  const ui = await openViewer({ weapons: [BOW, AXE] });
+  ui.click('[data-tab="weapons"]');
+  assert.equal(ui.cards().length, 2);
+  const shown = () => ui.get('detail-body').textContent;
+  for (const [n, { master_id }] of [[0, BOW], [1, AXE]]) {
+    ui.cards()[n].click();
+    assert.ok(shown().includes(master_id));
+    ui.change({ weapons: [structuredClone(BOW), structuredClone(AXE)] });
+    assert.ok(shown().includes(master_id), 'a redraw switched to the other one');
+  }
+  ui.click('#export-btn');
+  await ui.settle();
+  assert.deepEqual(ui.downloads[0].weapons.map(i => [i.instance_id, i.level]), [[42, 140], ['42', 77]]);
 });
 
 test('of two duplicates in different stashes the one seen last says where', async () => {

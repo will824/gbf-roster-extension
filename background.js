@@ -347,28 +347,33 @@ function mergeCopies(category, a, b) {
   return place ? { ...merged, place } : merged;
 }
 
+// Copies of one item have the same ID; a gift and an owned item never do.
+function copyKey(item) {
+  return `${isCratePlace(item.place)}/${item.instance_id}`;
+}
+
+// Whether these can be one item: an unknown master fits any other
+function haveOneMaster(copies) {
+  return new Set(copies.map(item => item.master_id).filter(isId).map(id => String(id).replace(/^0+/, ''))).size < 2;
+}
+
 // The saved items with their IDs as text, each item once. Earlier versions could
 // save a number and its text as two items, or entries that are not items at all;
-// a null would stop every later save.
+// a null would stop every later save. Copies with different masters stay as they
+// are, because nothing tells which one is right.
 function readSaved(category, saved) {
-  const items = [];
-  const index = new Map();
-  for (const item of (saved || []).filter(isRecord)) {
-    if (!isId(item.instance_id)) {
-      items.push(item);
-      continue;
-    }
+  const groups = new Map();
+  (saved || []).filter(isRecord).forEach((item, i) => {
+    const key = isId(item.instance_id) ? copyKey(item) : i;
+    if (groups.has(key)) groups.get(key).push(item);
+    else groups.set(key, [item]);
+  });
+  return [...groups.values()].flatMap(copies => {
+    if (!isId(copies[0].instance_id) || !haveOneMaster(copies)) return copies;
+    const item = copies.reduce((a, b) => mergeCopies(category, a, b));
     const instance_id = String(item.instance_id);
-    const key = `${isCratePlace(item.place)}/${instance_id}`;
-    const i = index.get(key);
-    if (i === undefined) {
-      index.set(key, items.length);
-      items.push(item.instance_id === instance_id ? item : { ...item, instance_id });
-    } else {
-      items[i] = { ...mergeCopies(category, items[i], item), instance_id };
-    }
-  }
-  return items;
+    return [item.instance_id === instance_id ? item : { ...item, instance_id }];
+  });
 }
 
 // An item seen for the first time, or null when nothing says what it is. A weapon
@@ -392,17 +397,24 @@ function newItem(category, item, place) {
 function upsertItems(category, stored, incoming, place, now) {
   const items = [...stored];
   const moved = new Set();
-  const index = new Map(items.map((item, i) => [item.instance_id, i]));
+  const index = new Map();
+  items.forEach((item, i) => {
+    const id = String(item.instance_id);
+    index.set(id, [...(index.get(id) || []), i]);
+  });
   let added = 0;
 
   incoming.forEach(item => {
-    const i = index.get(item.instance_id);
+    const copies = index.get(item.instance_id) || [];
+    // Of copies with different masters, only the row's own master says which it is
+    if (copies.length > 1 && item.master_id === undefined) return;
+    const i = copies.length > 1 ? copies.find(n => haveOneMaster([items[n], item])) : copies[0];
     // An older import could have an arbitrary ID in the inventory or a stash.
     if (i !== undefined && isCratePlace(place) && !isCratePlace(placeOf(items[i]))) return;
     if (i === undefined) {
       const fresh = newItem(category, item, place);
       if (!fresh) return;
-      index.set(item.instance_id, items.length);
+      index.set(item.instance_id, [...copies, items.length]);
       items.push({ ...fresh, ...(place && { place }), last_seen: now });
       added++;
     } else {
@@ -469,11 +481,15 @@ function seenIds(seen) {
 // Drop the items of one place that a complete scan did not find.
 function pruneUnseen(items, place, scan) {
   const seen = new Set(seenIds(scan.seen));
-  return items.filter(item =>
-    placeOf(item) !== place
-    || seen.has(item.instance_id)
-    || (item.last_seen || 0) >= scan.start
-  );
+  return removeFrom(place, items, item => !seen.has(item.instance_id) && (item.last_seen || 0) < scan.start);
+}
+
+// Copies with different masters stay: their place and ID may belong to the other one.
+function removeFrom(place, items, isGone = () => true) {
+  const copies = new Map();
+  items.forEach(item => copies.set(copyKey(item), (copies.get(copyKey(item)) || 0) + 1));
+  const isDisputed = item => isId(item.instance_id) && copies.get(copyKey(item)) > 1;
+  return items.filter(item => placeOf(item) !== place || !isGone(item) || isDisputed(item));
 }
 
 // A page number or item total that can be trusted to decide a deletion.
@@ -624,7 +640,7 @@ async function handleItems({ category, items, place = null, pagination, filtered
       delete scans[key];
     } else if (place !== 'inventory' && count === 0) {
       // A stash or crate category can be emptied by the game saying so.
-      list = list.filter(item => placeOf(item) !== place);
+      list = removeFrom(place, list);
       delete scans[key];
     } else {
       const ids  = items.map(item => item.instance_id);
@@ -754,7 +770,7 @@ async function importRoster(lists) {
 
   Object.entries(lists).forEach(([key, list]) => {
     const items = readSaved(key, existing[key]);
-    const ids   = new Set(items.map(item => item.instance_id).filter(isId));
+    const ids   = new Set(items.map(item => item.instance_id).filter(isId).map(String));
     const before = items.length;
     list.forEach(item => {
       if (ids.has(item.instance_id)) {

@@ -12,6 +12,8 @@ const VOID = new Set(['meta', 'link', 'input', 'img', 'br', 'line', 'rect', 'cir
 
 // ".a.b", "#id", "tag" and "[attr]": what viewer.js and these tests ask for
 function matches(node, selector) {
+  // one element at a time: a descendant selector would match nothing and pass silently
+  if (/[\s>+~](?![^\[]*\])/.test(selector)) throw new Error(`unsupported selector: ${selector}`);
   const parts = selector.match(/^[a-z0-9]+|[.#][\w-]+|\[[\w-]+(="[^"]*")?\]/gi);
   return parts.every(part => {
     if (part[0] === '.') return node.classList.contains(part.slice(1));

@@ -1007,7 +1007,7 @@ function showDetail(item, type, imgSrc, card) {
     panel.classList.add('open');
     document.getElementById('app').classList.add('detail-open');
   });
-  panel.scrollTop = 0;
+  document.getElementById('detail-scroll').scrollTop = 0;
 
   const name    = getName(type, item.master_id);
   const series  = getSeries(type, item.master_id);

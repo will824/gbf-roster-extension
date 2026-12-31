@@ -238,11 +238,16 @@
 
   <!-- ── DETAIL PANEL, beside the list ── -->
   <div id="detail-panel" role="region" aria-label="Item details">
-    <button class="detail-close" id="detail-close" aria-label="Close">✕</button>
-    <div class="detail-img-wrap">
-      <img id="detail-img" src="" alt="">
+    <!-- the button has a row of its own: the picture's corners carry the game's icons -->
+    <div class="detail-bar">
+      <button type="button" class="detail-close" id="detail-close" aria-label="Close details" title="Close (Esc)">✕</button>
     </div>
-    <div class="detail-body" id="detail-body"></div>
+    <div class="detail-scroll" id="detail-scroll">
+      <div class="detail-img-wrap">
+        <img id="detail-img" src="" alt="">
+      </div>
+      <div class="detail-body" id="detail-body"></div>
+    </div>
   </div>
 
 </div><!-- /#app -->

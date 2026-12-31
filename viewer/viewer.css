@@ -541,7 +541,11 @@ main { min-width: 0; padding: 0 18px 40px; }
 
 /* Compact cards: the same parts, smaller */
 .compact .card-info  { gap: 0; padding: 2px 4px 3px; }
-.compact .card-name  { font-size: 11px; -webkit-line-clamp: 1; }
+/* Two lines for a name, kept even by a short one, so that level, stars and
+   badges line up across a row */
+.compact .card-name  { font-size: 11px; min-height: 2.4em; }
+.compact .card-line  { margin-top: 0; }
+.compact .card-info > .card-line:first-child { margin-top: 26.4px; }   /* no name known */
 .compact .card-series { display: none; }
 .compact .card-level { font-size: 11px; }
 .compact .card-line.marks { flex-direction: column; align-items: flex-start; gap: 1px; }

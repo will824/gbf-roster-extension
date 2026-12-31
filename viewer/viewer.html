@@ -227,11 +227,19 @@
         <!-- ── MAIN CONTENT ── -->
         <div id="content" style="display:none">
           <div class="section-header">
-            <h2 id="section-label">Characters</h2>
-            <span class="count-label" id="count-label"></span>
-            <span class="page-info" id="page-info"></span>
-            <div class="scan-notes" id="scan-notes"></div>
-            <span class="page-info" id="last-full-sync"></span>
+            <div class="section-line">
+              <h2 id="section-label">Characters</h2>
+              <span class="count-label" id="count-label"></span>
+              <span class="scan-note warning" id="scan-warning"></span>
+              <span class="page-info complete" id="page-info"></span>
+              <span class="page-info" id="last-full-sync"></span>
+            </div>
+            <div class="section-line" id="scan-line">
+              <span class="scan-note running hidden" id="scan-running"><span id="scan-running-place"></span><span id="scan-running-pages"></span></span>
+              <button type="button" class="scan-summary hidden" id="scan-summary" aria-expanded="false" aria-controls="scan-details"><span id="scan-summary-text"></span></button>
+              <span class="scan-note" id="scan-filtered"></span>
+            </div>
+            <div class="scan-details hidden" id="scan-details" role="group" aria-label="Scans"></div>
           </div>
           <div class="grid" id="grid"></div>
         </div>

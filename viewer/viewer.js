@@ -329,7 +329,7 @@ async function loadFromStorage() {
     'characters', 'weapons', 'summons',
     'pagination_characters', 'pagination_weapons', 'pagination_summons',
     'last_full_sync_characters', 'last_full_sync_weapons', 'last_full_sync_summons',
-    'scans', 'totals', 'stashes', 'last_error',
+    'scans', 'totals', 'stashes', 'last_error', 'sync_enabled',
   ]);
   const session = await chrome.storage.session.get(['session_added', 'save_error']);
   scans     = res.scans  || {};
@@ -351,6 +351,7 @@ async function loadFromStorage() {
     weapons:    res.pagination_weapons    || {},
     summons:    res.pagination_summons    || {},
   };
+  applySyncToggleUI(res.sync_enabled !== false);
   updateSaveError();
   updateSession(session.session_added);
   updateStats();
@@ -376,6 +377,9 @@ function applySyncToggleUI(enabled) {
   document.getElementById('sync-icon-off').style.display = enabled ? 'none' : '';
   label.textContent = enabled ? 'Syncing' : 'Paused';
   btn.classList.toggle('paused', !enabled);
+  // while paused, neither asks for anything to be opened in the game
+  updatePageInfo();
+  if (detail) fillDetailBody();
 }
 
 document.getElementById('sync-toggle-btn').addEventListener('click', async () => {
@@ -484,91 +488,154 @@ function stashLabel(category, place, { named = false } = {}) {
   return `Stash ${info.no}${name ? ` · ${name}` : ''}`;
 }
 
-// Status of the current scan of one place of a category
-function scanStatus(category, place) {
+// How far the current scan of one place of a category is
+function scanState(category, place) {
   const scan = scans[`${category}/${place}`];
-  if (scan?.completed_at) {
-    return { text: '✓ All captured — scroll again for new items', state: 'complete' };
-  }
-  let text = '⚠ No scan in progress — open page 1 and go through every page';
+  if (scan?.completed_at) return { state: 'complete' };
   // An open scan of an earlier version has no `seen`: background.js cannot continue it
-  const seen = scan?.seen && Object.keys(scan.seen).length;
-  if (seen && Date.now() - scan.start > SCAN_TTL_MS) {
-    text = '⚠ Scan expired — open page 1 to start again';
-  } else if (seen < scan?.last) {
-    text = `⚠ ${seen} of ${scan.last} pages — scroll to load remaining`;
+  const pages = Object.values(scan?.seen || {});
+  if (pages.length && Date.now() - scan.start > SCAN_TTL_MS) return { state: 'expired' };
+  if (pages.length && pages.length < scan.last) {
+    return { state: 'running', seen: pages.length, last: scan.last, at: Math.max(...pages.map(page => page.at)) };
   }
-  return { text, state: 'incomplete' };
+  return { state: 'none' };
 }
 
-// Every place of a category that has items, a total or a scan
-function placesOf(category) {
+const PLACE_ORDER = ['inventory', 'crate:list', 'crate:term'];   // then the stashes, by number
+
+// The lists of a category there is something to say about. The game's count of a
+// stash only tells that there is something to open: it is never compared with the
+// saved items.
+function listsOf(category) {
   const saved = {};
   (roster[category] || []).forEach(i => { saved[placeOf(i)] = (saved[placeOf(i)] || 0) + 1; });
-  const names = new Set([
+  const places = new Set([
     ...Object.keys(saved),
     ...Object.keys(totals[category] || {}),
     ...Object.keys(scans).filter(k => k.startsWith(`${category}/`)).map(k => k.slice(category.length + 1)),
+    ...Object.keys(stashes[category] || {}).map(id => `stash:${id}`),
   ]);
-  return [...names].sort().map(place => ({
-    place,
-    saved:   saved[place] || 0,
-    total:   totals[category]?.[place],
-    hasScan: !!scans[`${category}/${place}`],
-  }));
-}
+  const rank = place => PLACE_ORDER.includes(place) ? PLACE_ORDER.indexOf(place) : PLACE_ORDER.length;
+  const number = place => stashInfo(category, place)?.no ?? Infinity;
 
-function updatePageInfo() {
-  const el    = document.getElementById('page-info');
-  const lfs   = document.getElementById('last-full-sync');
-  const notes = document.getElementById('scan-notes');
-
-  // Update last full sync label for the active tab
-  const lfsTs = lastFullSyncs[activeTab];
-  if (lfsTs) {
-    lfs.textContent = `Last full sync: ${formatLastSeen(lfsTs)}`;
-    lfs.style.display = '';
-  } else {
-    lfs.textContent = '';
-    lfs.style.display = 'none';
-  }
-
-  el.textContent = '';
-  el.className = 'page-info';
-  notes.textContent = '';
-  const addNote = (text, state) => {
-    const line = document.createElement('div');
-    line.className = `scan-note ${state}`;
-    line.textContent = text;
-    notes.appendChild(line);
-  };
-
-  placesOf(activeTab).forEach(({ place, saved, total, hasScan }) => {
-    const inventory = place === 'inventory';
-    const prefix = inventory ? '' : isCratePlace(place) ? `${crateLabel(place)}: ` : `${stashLabel(activeTab, place, { named: true })}: `;
-
-    // Nothing to say about a place no list page was seen for, or an empty stash or crate
-    if ((hasScan || total !== undefined) && !(!inventory && total === 0 && !saved)) {
-      const status = scanStatus(activeTab, place);
-      if (inventory) {
-        el.textContent = status.text;
-        el.className = `page-info ${status.state}`;
-      } else {
-        addNote(prefix + status.text, status.state);
-      }
-    }
-
-    // The total alone never deletes anything: it only says a scan is worth it
-    if (total !== undefined && saved > total) {
-      const n = saved - total;
-      addNote(`⚠ ${prefix}${n} saved ${n === 1 ? 'item' : 'items'} may no longer exist - scan all pages to clean up`, 'incomplete');
-    }
+  return [...places].sort((a, b) => rank(a) - rank(b) || number(a) - number(b) || a.localeCompare(b)).flatMap(place => {
+    const total = totals[category]?.[place];
+    const stash = place.startsWith('stash:');
+    const count = (stash && stashInfo(category, place)?.count) || 0;
+    const scan  = scanState(category, place);
+    const opened = saved[place] || total !== undefined || scans[`${category}/${place}`];
+    if (!saved[place] && !total && !count && !scans[`${category}/${place}`]) return [];
+    return [{
+      place, stash, count, ...scan,
+      state: opened ? scan.state : 'unopened',
+      label: stash ? stashLabel(category, place) : isCratePlace(place) ? crateLabel(place) : 'Inventory',
+      named: stash ? stashLabel(category, place, { named: true }) : isCratePlace(place) ? crateLabel(place) : 'Inventory',
+      surplus: total === undefined ? 0 : Math.max(0, (saved[place] || 0) - total),
+    }];
   });
+}
 
-  if (paginations[activeTab]?.filtered) {
-    addNote('The last page captured was filtered — it does not count towards a scan', '');
+const countItems = n => `${n} ${n === 1 ? 'item' : 'items'}`;
+
+// While paused nothing is asked of the player: nothing would be saved
+function scanText({ state, seen, last, count }) {
+  switch (state) {
+    case 'complete': return syncOn ? '✓ All captured — scroll again for new items' : '✓ All captured';
+    case 'running':  return syncOn ? `${seen} of ${last} pages — scroll to load remaining` : `${seen} of ${last} pages`;
+    case 'expired':  return syncOn ? 'Scan expired — open page 1 to start again' : 'Scan expired';
+    case 'unopened': return `${countItems(count)}, not opened yet`;
+    default:         return syncOn ? 'Open page 1 and go through every page' : 'Not fully scanned';
   }
 }
+
+// The total alone never deletes anything: it only says a scan is worth it
+function surplusText(lists) {
+  const n = lists.reduce((sum, list) => sum + list.surplus, 0);
+  return `${n} saved ${n === 1 ? 'item' : 'items'} may no longer exist${lists.length > 1 ? ` (${lists.length} lists)` : ''}`
+    + (syncOn ? ' - scan all pages to clean up' : '');
+}
+
+// "Inventory, Crate, 6 stashes"
+function listNames(lists) {
+  const boxes = lists.filter(list => list.stash);
+  const known = boxes.length === 1 && boxes[0].label !== 'Stash';
+  return [
+    ...lists.filter(list => !list.stash).map(list => list.label),
+    ...(known ? [boxes[0].label] : boxes.length ? [`${boxes.length} ${boxes.length === 1 ? 'stash' : 'stashes'}`] : []),
+  ].join(', ');
+}
+
+// The text of the line that opens the details, or '' when they would add nothing
+function summaryText(lists, running) {
+  if (!syncOn) return 'Paused: nothing is being saved';
+  const waiting = lists.filter(list => !['complete', 'running'].includes(list.state));
+  if (waiting.length) return `Not fully scanned yet: ${listNames(waiting)}`;
+  const complete = lists.filter(list => list.state === 'complete' && list.place !== 'inventory');
+  if (complete.length) return `Fully scanned: ${listNames(complete)}`;
+  return running.length > 1 ? 'All scans' : '';
+}
+
+// Two lines above the cards, whatever there is to say: a long text is cut short,
+// and is whole in its tooltip and in the details
+function updatePageInfo() {
+  const show = (id, text) => {
+    const el = document.getElementById(id);
+    el.textContent = el.title = text;
+    el.classList.toggle('hidden', !text);
+  };
+  const lists   = listsOf(activeTab);
+  const running = lists.filter(list => list.state === 'running' && syncOn).sort((a, b) => b.at - a.at);
+  const surplus = lists.filter(list => list.surplus);
+
+  const inventory = lists.find(list => list.place === 'inventory');
+  show('page-info', inventory?.state === 'complete' ? scanText(inventory) : '');
+  const lastSync = lastFullSyncs[activeTab];
+  show('last-full-sync', lastSync ? `Last full sync: ${formatLastSeen(lastSync)}` : '');
+
+  const [only] = surplus;
+  show('scan-warning', !only ? ''
+    : `⚠ ${surplus.length > 1 || only.place === 'inventory' ? '' : `${only.label}: `}${surplusText(surplus)}`);
+  // the scan that went on last; the others are in the details
+  const [latest] = running;
+  document.getElementById('scan-running').classList.toggle('hidden', !latest);
+  show('scan-running-place', latest ? latest.named : '');
+  show('scan-running-pages', latest
+    ? `: ${latest.seen} of ${latest.last} pages${running.length > 1 ? ` (+${running.length - 1} more)` : ''}` : '');
+  show('scan-filtered', paginations[activeTab]?.filtered && syncOn
+    ? 'The last page captured was filtered — it does not count towards a scan' : '');
+
+  const summary = summaryText(lists, running);
+  show('scan-summary-text', summary);
+  scanSummary.classList.toggle('hidden', !summary);
+  scanSummary.disabled = !lists.length;   // paused, with nothing to add
+  if (!summary || !lists.length) setScanDetails(false);
+
+  const rows = lists.map(list => {
+    const row = makeEl('div', `scan-row ${list.state}`);
+    row.append(makeEl('b', '', `${list.named}: `), makeEl('span', '', scanText(list)));
+    if (list.surplus) row.appendChild(makeEl('span', 'surplus', ` · ⚠ ${surplusText([list])}`));
+    return row;
+  });
+  if (syncOn && lists.some(list => list.stash && list.label === 'Stash')) rows.push(makeEl('div', 'scan-row', STASHES_HINT));
+  // left alone while it says the same, so that it keeps its scroll position
+  const details = document.getElementById('scan-details');
+  if (rows.map(row => row.textContent).join('') !== details.textContent) details.replaceChildren(...rows);
+}
+
+const STASHES_HINT = 'Open the stash screen in the game once to see the numbers and names of your stashes.';
+
+// ── Scan details ───────────────────────────────────────────────────────────
+// They open over the cards, which stay where they are
+const scanSummary = document.getElementById('scan-summary');
+const isScanOpen  = () => scanSummary.getAttribute('aria-expanded') === 'true';
+function setScanDetails(open) {
+  document.getElementById('scan-details').classList.toggle('hidden', !open);
+  scanSummary.setAttribute('aria-expanded', String(open));
+}
+scanSummary.addEventListener('click', () => setScanDetails(!isScanOpen()));
+document.addEventListener('click', e => {
+  if (isScanOpen() && !scanSummary.contains(e.target) && !document.getElementById('scan-details').contains(e.target)) setScanDetails(false);
+});
 
 function updateSaveError() {
   const bar = document.getElementById('save-error');
@@ -1264,7 +1331,7 @@ function fillDetailBody() {
     ];
   }
 
-  if (isStashed(item)) rows.push(['Location', stashLabel(type, item.place, { named: true }), !stashInfo(type, item.place) && STASH_HINT]);
+  if (isStashed(item)) rows.push(['Location', stashLabel(type, item.place, { named: true }), syncOn && !stashInfo(type, item.place) && STASH_HINT]);
   rows.push(['Last Synced', formatLastSeen(item.last_seen)]);
 
   const wikiSlug = type === 'summons'
@@ -1325,7 +1392,11 @@ document.getElementById('detail-close').addEventListener('click', dismissDetail)
 // Escape closes what is on top
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
-  if (!isDbOpen()) { dismissDetail(); return; }
+  if (!isDbOpen()) {
+    if (isScanOpen()) setScanDetails(false);
+    else dismissDetail();
+    return;
+  }
   const inside = dbPanel.contains(document.activeElement);
   setDbPanel(false);
   if (inside) dbButton.focus();
@@ -1502,7 +1573,5 @@ function groupName(g) {
 // The saved roster first: a first DB download can take long, or fail.
 (async () => {
   await loadFromStorage();
-  const syncRes = await chrome.storage.local.get('sync_enabled');
-  applySyncToggleUI(syncRes.sync_enabled !== false);
   await loadDB();
 })();

@@ -252,17 +252,17 @@ test('an unfinished scan of an earlier version asks for page 1, finished ones ke
       'weapons/stash:7': { start: now, last: 1, count: 1, sort: 's', pages: [1], ids: [], completed_at: now },
     } });
     assert.match(ui.get('last-full-sync').textContent, /^Last full sync: ./);
-    return ui.get('page-info').textContent;
+    return `${ui.get('scan-running').textContent} | ${ui.get('scan-details').children[0].textContent}`;
   };
   const ids = Array.from({ length: 20 }, (_, i) => `w${i}`);
 
-  assert.match(await status({ pages: [1], ids }), /No scan in progress — open page 1/);
-  assert.match(await status({ pages: [1, 2, 3], ids }), /No scan in progress — open page 1/);
-  assert.match(await status({ pages: [1], ids, start: 1 }), /open page 1/);
+  assert.match(await status({ pages: [1], ids }), /^ \| Inventory: Open page 1/);
+  assert.match(await status({ pages: [1, 2, 3], ids }), /^ \| Inventory: Open page 1/);
+  assert.match(await status({ pages: [1], ids, start: 1 }), /Open page 1/);
   assert.match(await status({ pages: [1], ids, completed_at: now }), /All captured/);
   // the ones this version keeps
   const page = { at: now, ids };
-  assert.match(await status({ pages: [1, 3], seen: { 1: page, 3: page } }), /2 of 3 pages — scroll/);
+  assert.match(await status({ pages: [1, 3], seen: { 1: page, 3: page } }), /^Inventory: 2 of 3 pages \| Inventory: 2 of 3 pages — scroll/);
   assert.match(await status({ pages: [1], seen: { 1: page }, start: 1 }), /expired — open page 1/);
-  assert.match(await status({ pages: [1], seen: { 1: { at: now, ids: [] } }, last: 1, count: 0 }), /No scan in progress/);
+  assert.match(await status({ pages: [1], seen: { 1: { at: now, ids: [] } }, last: 1, count: 0 }), /Inventory: Open page 1/);
 });

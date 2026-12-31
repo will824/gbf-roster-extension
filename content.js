@@ -114,24 +114,28 @@
     if (!Array.isArray(data.list)) return;
 
     const { category, place } = route;
-    const items = PARSERS[category](data.list);
+    const listed = place !== null;
+    const items  = data.list.map(row => PARSERS[category](row, listed)).filter(Boolean);
+    const whole  = items.length === data.list.length;
 
-    if (place === null) {
+    if (!listed) {
       if (items.length) sendItems({ category, items, place });
       return;
     }
 
+    // A row that cannot be read leaves the page without numbers: its other items
+    // are saved, but it proves nothing about the list.
     const pagination = {
       current: toPage(data.current, route.page),
-      last:    toCount(data.last),
-      count:   toCount(data.count),
+      last:    whole ? toCount(data.last)  : null,
+      count:   whole ? toCount(data.count) : null,
       sort:    JSON.stringify([data.options?.sort ?? null, data.options?.sort_type ?? null]),
     };
     const filtered = isFilterActive(data.options);
 
     // An empty list matters only when the game says the whole list is empty.
     const saysEmpty = data.list.length === 0 && !filtered && pagination.count === 0;
-    if (!items.length && !saysEmpty) return;
+    if (!data.list.length && !saysEmpty) return;
 
     sendItems({ category, items, place, pagination, filtered });
   }
@@ -161,9 +165,9 @@
       const kind = giftId(gift?.item_kind_id);
       const target = CRATE_CATEGORY[kind];
       if (!target || (category && target !== category) || toCount(gift.received_at) !== 0) continue;
-      const id = giftId(gift.id);
-      const master = giftId(gift.item_id);
-      const image = giftId(gift.item_image_id);
+      const id = giftId(toId(gift.id));
+      const master = giftId(toId(gift.item_id));
+      const image = giftId(toId(gift.item_image_id));
       const rarity = giftId(gift.rarity);
       const number = toCount(gift.number);
       if (!id || !master || !image || !/^[1-4]$/.test(rarity) || !number) continue;
@@ -196,7 +200,7 @@
     if (gifts.length > MAX_PICKUP_IDS) return;
     const ids = new Set();
     for (const gift of gifts) {
-      const id = giftId(gift?.id);
+      const id = giftId(toId(gift?.id));
       const kind = giftId(gift?.item_kind_id);
       if (!id || !kind) return;
       if (CRATE_CATEGORY[kind]) ids.add(`crate:${id}`);
@@ -238,132 +242,173 @@
     return Object.values(f).some(v => /[^0]/.test(String(v)));
   }
 
-  // ── Character Parser ─────────────────────────────────────────────────────────
-  function parseCharacters(list) {
-    const out = [];
-    list.forEach(c => {
-      const iid = String(c.param?.id || '');
-      const mid = String(c.master?.id || '');
-      if (!iid || !mid) return;
+  // ── Values of a row ──────────────────────────────────────────────────────────
+  // Each gives undefined for a value that is missing or of another kind, null
+  // included. Zero, false, empty text and empty lists are values.
 
-      const img2       = String(c.param?.image_id_2 || '');
-      const imgParts   = img2.split('_');
-      const artTier    = imgParts[1] ? Number(imgParts[1]) : 1;
-      const extraSuffix = imgParts[2] || '';
-      const hasCostume  = extraSuffix !== '' && /^[0-9]+$/.test(extraSuffix) && Number(extraSuffix) > 0;
-      const styleVariant = extraSuffix.startsWith('st') ? Number(extraSuffix.replace('st', '')) : 0;
-
-      out.push({
-        instance_id:   iid,
-        master_id:     mid,
-        level:         Number(c.param?.level    || 0),
-        evolution:     Number(c.param?.evolution || 0),
-        rarity:        String(c.param?.rarity    || c.master?.rarity || ''),
-        element:       '',  // assigned later by DB enrichment in viewer
-        specialty:     c.master?.specialty || [],
-        lb_class:      String(c.param?.lb_class  || ''),
-        arousal_level: Number(c.param?.arousal_level || 1),
-        art_tier:      artTier,
-        has_costume:   hasCostume,
-        style_variant: styleVariant,
-        active_style:  Number(c.param?.style || 1),
-        has_npcaugment: Boolean(c.param?.has_npcaugment_constant),
-        is_used:       Boolean(c.is_used),
-        is_mypage:     Boolean(c.is_mypage),
-        image_id_2:    img2,
-      });
-    });
-    return out;
+  // IDs are text or whole numbers; blank ones and zero are not IDs.
+  function toId(value) {
+    const id = typeof value === 'string' ? value
+      : Number.isSafeInteger(value) && value > 0 ? String(value) : '';
+    return /[^\s0]/.test(id) ? id : undefined;
   }
 
-  // ── Weapon Parser ────────────────────────────────────────────────────────────
-  function parseWeapons(list) {
-    const out = [];
-    list.forEach(w => {
-      const iid = String(w.param?.id || '');
-      const mid = String(w.master?.id || w.param?.image_id || '');
-      if (!iid || !mid) return;
-
-      const rawImg   = String(w.param?.image_id || mid);
-      const imgId    = rawImg.split('_')[0];
-      const bullet   = w.param?.bullet;
-      const maxBullets = (bullet && typeof bullet === 'object' && !Array.isArray(bullet))
-        ? Number(bullet.max_set_count || 0) : 0;
-
-      out.push({
-        instance_id:   iid,
-        master_id:     mid,
-        image_id:      imgId,
-        level:         Number(w.param?.level     || 0),
-        evolution:     Number(w.param?.evolution  || 0),
-        phase:         Number(w.param?.phase      || 0),
-        max_evo:       Number(w.master?.max_evolution_level || 0),
-        release_max_evo: Number(w.master?.release_max_evolution_level || 0),
-        skill_level:   String(w.param?.skill_level || '1'),
-        element:       '',  // assigned later by DB enrichment in viewer
-        skill1:        w.master?.skill1_image || '',
-        skill2:        w.master?.skill2_image || '',
-        skill3:        w.master?.skill3_image || '',
-        rarity:        String(w.master?.rarity || ''),
-        group:         String(w.master?.is_group || ''),
-        sold_price:    String(w.master?.sold_price || '5000'),
-        archaic:       String(w.master?.archaic || ''),
-        no_item_uncap: w.master?.can_not_upgrade_at_item === '1' || w.master?.can_not_upgrade_at_item === 1,
-        is_arousal:          Boolean(w.param?.arousal?.is_arousal_weapon),
-        arousal_unlocked:    w.param?.arousal?.is_complete_condition === true,
-        arousal_battles_needed: (w.param?.arousal?.is_arousal_weapon && w.param?.arousal?.release_conditions?.[0]?.condition_value)
-          ? Number(w.param.arousal.release_conditions[0].condition_value) : 0,
-        arousal_level:       w.param?.arousal?.level     ? Number(w.param.arousal.level)     : 0,
-        arousal_max_level:   w.param?.arousal?.max_level ? Number(w.param.arousal.max_level) : 0,
-        arousal_form:        w.param?.arousal?.form      ? Number(w.param.arousal.form)      : 0,
-        arousal_form_name:   w.param?.arousal?.form_name || '',
-        arousal_caution:     Boolean(w.param?.arousal?.is_caution),
-        bonus_attack:        Number(w.param?.bonus_attack || 0),
-        bonus_hp:            Number(w.param?.bonus_hp     || 0),
-        is_odiant:     Boolean(w.param?.odiant?.is_odiant_weapon),
-        max_bullets:   maxBullets,
-        is_locked:     w.param?.is_locked === '1' || w.param?.is_locked === true,
-        is_used:       Boolean(w.is_used),
-        augment:       w.param?.augment_skill_info?.[0] || [],
-      });
-    });
-    return out;
+  function toNumber(value) {
+    const n = typeof value === 'string' && value.trim() ? Number(value) : value;
+    return Number.isFinite(n) ? n : undefined;
   }
 
-  // ── Summon Parser ────────────────────────────────────────────────────────────
-  function parseSummons(list) {
-    const out = [];
-    list.forEach(s => {
-      const iid = String(s.param?.id || '');
-      const mid = String(s.master?.id || '').replace(/^0+/, '');
-      if (!iid || !mid) return;
-
-      const rawImg   = String(s.param?.image_id || '');
-      const cleanImg = rawImg.split('_')[0];
-
-      out.push({
-        instance_id:   iid,
-        master_id:     mid || cleanImg,
-        level:         Number(s.param?.level     || 0),
-        evolution:     Number(s.param?.evolution  || 0),
-        phase:         Number(s.param?.phase      || 0),
-        quality:       Number(s.param?.quality    || 0),
-        element:       '',  // assigned later by DB enrichment in viewer
-        rarity:        String(s.master?.rarity    || ''),
-        max_evo:       Number(s.master?.max_evolution_level         || 0),
-        release_max_evo: Number(s.master?.release_max_evolution_level || 0),
-        sold_price:    String(s.master?.sold_price ?? '5000'),
-        no_item_uncap: s.master?.can_not_upgrade_at_item === '1' || s.master?.can_not_upgrade_at_item === true,
-        is_temporary:  Boolean(s.master?.is_temporary),
-        is_used:       Boolean(s.is_used),
-        is_mypage:     Boolean(s.is_mypage),
-        is_locked:     s.param?.is_locked === true || s.param?.is_locked === '1',
-      });
-    });
-    return out;
+  function toText(value) {
+    return typeof value === 'string' || Number.isFinite(value) ? String(value) : undefined;
   }
 
-  const PARSERS = { characters: parseCharacters, weapons: parseWeapons, summons: parseSummons };
+  // Text that uses 0 for "none"
+  function toLabel(value) {
+    return value === 0 ? '' : toText(value);
+  }
+
+  function toFlag(value) {
+    return value === undefined || value === null ? undefined : value !== '0' && Boolean(value);
+  }
+
+  // A list, or text or an object standing in for one
+  function toList(value) {
+    return typeof value === 'string' || (value && typeof value === 'object') ? value : undefined;
+  }
+
+  function toRecord(value) {
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  }
+
+  // The fields an item gets from its row. Only what the row has goes into the
+  // message: background.js keeps the saved value of every other field, and has
+  // the defaults for new items.
+  function pickKnown(fields) {
+    return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
+  }
+
+  // ── Parsers ──────────────────────────────────────────────────────────────────
+  // Each reads one row, or gives null when it has no usable instance ID.
+  // `listed` is true for inventory and stash lists: there a row without the
+  // marker for "in use" is not in use, so that an old marker cannot stick.
+  function parseCharacter(row, listed) {
+    const param  = toRecord(row?.param);
+    const master = toRecord(row?.master);
+    const iid    = toId(param.id);
+    if (!iid) return null;
+
+    return pickKnown({
+      instance_id:   iid,
+      master_id:     toId(master.id),
+      level:         toNumber(param.level),
+      evolution:     toNumber(param.evolution),
+      rarity:        toLabel(param.rarity) || toLabel(master.rarity),
+      specialty:     toList(master.specialty),
+      lb_class:      toLabel(param.lb_class),
+      arousal_level: toNumber(param.arousal_level),
+      active_style:  toNumber(param.style),
+      has_npcaugment: toFlag(param.has_npcaugment_constant),
+      is_used:       toFlag(row.is_used)   ?? (listed ? false : undefined),
+      is_mypage:     toFlag(row.is_mypage) ?? (listed ? false : undefined),
+      ...parseCharacterImage(toId(param.image_id_2)),
+    });
+  }
+
+  // <master ID>_<art tier>, then _<costume number> or _st<style>
+  function parseCharacterImage(image) {
+    if (!image) return {};
+    const [, tier = '', extra = ''] = image.split('_');
+    return {
+      image_id_2:    image,
+      art_tier:      /^\d+$/.test(tier) ? Number(tier) : 1,
+      has_costume:   /^\d+$/.test(extra) && Number(extra) > 0,
+      style_variant: Number(extra.match(/^st(\d+)$/)?.[1] || 0),
+    };
+  }
+
+  function parseWeapon(row, listed) {
+    const param  = toRecord(row?.param);
+    const master = toRecord(row?.master);
+    const iid    = toId(param.id);
+    if (!iid) return null;
+
+    const arousal = toRecord(param.arousal);
+
+    return pickKnown({
+      instance_id:   iid,
+      master_id:     toId(master.id),
+      image_id:      toId(toId(param.image_id)?.split('_')[0]),
+      level:         toNumber(param.level),
+      evolution:     toNumber(param.evolution),
+      phase:         toNumber(param.phase),
+      max_evo:       toNumber(master.max_evolution_level),
+      release_max_evo: toNumber(master.release_max_evolution_level),
+      skill_level:   toText(param.skill_level),
+      skill1:        toText(master.skill1_image),
+      skill2:        toText(master.skill2_image),
+      skill3:        toText(master.skill3_image),
+      rarity:        toLabel(master.rarity),
+      group:         toLabel(master.is_group),
+      sold_price:    toText(master.sold_price),
+      archaic:       toLabel(master.archaic),
+      no_item_uncap: toFlag(master.can_not_upgrade_at_item),
+      is_arousal:          toFlag(arousal.is_arousal_weapon),
+      arousal_unlocked:    toFlag(arousal.is_complete_condition),
+      arousal_battles_needed: battlesNeeded(arousal),
+      arousal_level:       toNumber(arousal.level),
+      arousal_max_level:   toNumber(arousal.max_level),
+      arousal_form:        toNumber(arousal.form),
+      arousal_form_name:   toText(arousal.form_name),
+      arousal_caution:     toFlag(arousal.is_caution),
+      bonus_attack:        toNumber(param.bonus_attack),
+      bonus_hp:            toNumber(param.bonus_hp),
+      is_odiant:     toFlag(toRecord(param.odiant).is_odiant_weapon),
+      // An empty list for a weapon that takes no bullets
+      max_bullets:   Array.isArray(param.bullet) ? 0 : toNumber(toRecord(param.bullet).max_set_count),
+      is_locked:     toFlag(param.is_locked),
+      is_used:       toFlag(row.is_used) ?? (listed ? false : undefined),
+      augment:       firstAugments(param.augment_skill_info),
+    });
+  }
+
+  function battlesNeeded({ is_arousal_weapon: is, release_conditions: conditions }) {
+    if (toFlag(is) === undefined) return undefined;
+    if (!toFlag(is) || (Array.isArray(conditions) && !conditions.length)) return 0;
+    return toNumber(conditions?.[0]?.condition_value);
+  }
+
+  function firstAugments(info) {
+    if (!Array.isArray(info)) return undefined;
+    if (!info.length) return [];
+    return Array.isArray(info[0]) ? info[0] : undefined;
+  }
+
+  function parseSummon(row, listed) {
+    const param  = toRecord(row?.param);
+    const master = toRecord(row?.master);
+    const iid    = toId(param.id);
+    if (!iid) return null;
+
+    return pickKnown({
+      instance_id:   iid,
+      master_id:     toId(master.id)?.replace(/^0+/, ''),
+      level:         toNumber(param.level),
+      evolution:     toNumber(param.evolution),
+      phase:         toNumber(param.phase),
+      quality:       toNumber(param.quality),
+      rarity:        toLabel(master.rarity),
+      max_evo:       toNumber(master.max_evolution_level),
+      release_max_evo: toNumber(master.release_max_evolution_level),
+      sold_price:    toText(master.sold_price),
+      no_item_uncap: toFlag(master.can_not_upgrade_at_item),
+      is_temporary:  toFlag(master.is_temporary),
+      is_used:       toFlag(row.is_used)   ?? (listed ? false : undefined),
+      is_mypage:     toFlag(row.is_mypage) ?? (listed ? false : undefined),
+      is_locked:     toFlag(param.is_locked),
+    });
+  }
+
+  const PARSERS = { characters: parseCharacter, weapons: parseWeapon, summons: parseSummon };
 
   console.log('[GBF Roster] Content script active ✅');
 })();

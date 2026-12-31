@@ -34,11 +34,39 @@ const TEXT_FIELDS = [
   'image_id_2', 'group', 'sold_price', 'archaic', 'lb_class', 'arousal_form_name',
 ];
 
-// ── Values from a file or the wiki ─────────────────────────────────────────
+// What a new item gets for the fields its list does not give
+const NEW_ITEM = {
+  characters: {
+    level: 0, evolution: 0, rarity: '', element: '', specialty: [], lb_class: '',
+    arousal_level: 1, art_tier: 1, has_costume: false, style_variant: 0, active_style: 1,
+    has_npcaugment: false, is_used: false, is_mypage: false, image_id_2: '',
+  },
+  weapons: {
+    level: 0, evolution: 0, phase: 0, max_evo: 0, release_max_evo: 0, skill_level: '1',
+    element: '', skill1: '', skill2: '', skill3: '', rarity: '', group: '', sold_price: '5000',
+    archaic: '', no_item_uncap: false, is_arousal: false, arousal_unlocked: false,
+    arousal_battles_needed: 0, arousal_level: 0, arousal_max_level: 0, arousal_form: 0,
+    arousal_form_name: '', arousal_caution: false, bonus_attack: 0, bonus_hp: 0,
+    is_odiant: false, max_bullets: 0, is_locked: false, is_used: false, augment: [],
+  },
+  summons: {
+    level: 0, evolution: 0, phase: 0, quality: 0, element: '', rarity: '', max_evo: 0,
+    release_max_evo: 0, sold_price: '5000', no_item_uncap: false, is_temporary: false,
+    is_used: false, is_mypage: false, is_locked: false,
+  },
+};
+
+// ── Values from a page, a file or the wiki ─────────────────────────────────────────
 // Only a string or a finite number is turned into text or a number. Anything
 // else can bring its own `toString`, which throws when the value is converted.
 function isText(value) {
   return typeof value === 'string' || Number.isFinite(value);
+}
+
+// Instance and master IDs are text or whole numbers; blank ones and zero are
+// not IDs. The content script goes by the same rule.
+function isId(id) {
+  return (typeof id === 'string' || (Number.isSafeInteger(id) && id > 0)) && /[^\s0]/.test(id);
 }
 
 function isRecord(value) {
@@ -286,28 +314,42 @@ function placeOf(item) {
   return item.place || 'inventory';
 }
 
-// Add or update captured items. `place` is null for pages that show owned items
+// An item seen for the first time, or null when nothing says what it is. A weapon
+// can show it by its image alone; its master ID replaces that one when it comes.
+function newItem(category, item, place) {
+  if (isCratePlace(place)) return item;
+  const master_id = item.master_id ?? (category === 'weapons' ? item.image_id : undefined);
+  if (!isId(master_id)) return null;
+  return {
+    ...NEW_ITEM[category],
+    ...(category === 'weapons' && { image_id: master_id }),
+    ...item,
+    master_id,
+  };
+}
+
+// Add or update captured items. An item has only the fields its page gave, and
+// only those change on a known one. `place` is null for pages that show owned items
 // without saying where they are kept: those never change a known item's place.
-function upsertItems(stored, incoming, place, now) {
+function upsertItems(category, stored, incoming, place, now) {
   const items = [...stored];
   const index = new Map(items.map((item, i) => [item.instance_id, i]));
   let added = 0;
 
   incoming.forEach(item => {
-    if (!item?.instance_id) return;
     const i = index.get(item.instance_id);
     // An older import could have an arbitrary ID in the inventory or a stash.
     if (i !== undefined && isCratePlace(place) && !isCratePlace(placeOf(items[i]))) return;
     if (i === undefined) {
+      const fresh = newItem(category, item, place);
+      if (!fresh) return;
       index.set(item.instance_id, items.length);
-      items.push({ ...item, place: place || 'inventory', last_seen: now });
+      items.push({ ...fresh, place: place || 'inventory', last_seen: now });
       added++;
     } else {
-      // Upsert: patch stored item with any new fields, prioritising non-empty element
       items[i] = {
         ...items[i],
         ...item,
-        element:   item.element || items[i].element,
         place:     place || placeOf(items[i]),
         last_seen: now,
       };
@@ -411,12 +453,17 @@ async function handleItems({ category, items, place = null, pagination, filtered
     }
     items = items.map(unknownCrateStats);
   }
+  // Without all of its rows a page can add items, but proves nothing
+  const rows = items.filter(item => isId(item?.instance_id));
+  if (rows.length < items.length && pagination) pagination = { ...pagination, last: null, count: null };
+  items = rows.map(item => ({ ...item, instance_id: String(item.instance_id) }));
+
   const now = Date.now();
 
   // An import by an earlier version could save a null, or another entry that is
   // not an item; a null would stop every later save.
   const saved  = (res[category] || []).filter(isRecord);
-  const merged = upsertItems(saved, items, place, now);
+  const merged = upsertItems(category, saved, items, place, now);
   let list = merged.items;
   const update = {
     last_updated: now,
@@ -445,7 +492,7 @@ async function handleItems({ category, items, place = null, pagination, filtered
       list = list.filter(item => placeOf(item) !== place);
       delete scans[key];
     } else {
-      const ids  = items.map(item => item?.instance_id).filter(Boolean);
+      const ids  = items.map(item => item.instance_id);
       const scan = advanceScan(scans[key], pagination, ids, now);
 
       if (scan && !scan.completed_at && hasSeenEverything(scan)) {
@@ -482,10 +529,6 @@ async function countSession(added) {
 chrome.runtime.onInstalled.addListener(() => chrome.storage.local.remove('session_added'));
 
 // ── Import ─────────────────────────────────────────────────────────────────
-function isId(id) {
-  return id !== '' && isText(id);
-}
-
 // The augments of an imported weapon, with an ID and a value that can be shown
 function readAugment(augment) {
   if (!Array.isArray(augment)) return [];

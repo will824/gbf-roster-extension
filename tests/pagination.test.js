@@ -102,7 +102,7 @@ for (const change of UNREADABLE) {
     ext.clock.now += MINUTE;
     const totals = structuredClone(ext.data.totals);
 
-    const answer = await capture('inventory', [{ instance_id: 'new' }],
+    const answer = await capture('inventory', [{ instance_id: 'new', master_id: '1' }],
       { ...page, last: 1, count: 1, ...change });
     await capture('stash:1', [], { current: 1, last: 0, count: 0, sort: 's', ...change });
 

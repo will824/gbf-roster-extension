@@ -511,7 +511,7 @@ main { min-width: 0; padding: 0 18px 40px; }
 .card-level { font-size: 13px; font-weight: 600; color: var(--text-bright); white-space: nowrap; }
 .card-level.none { color: var(--text-dim); font-weight: 500; }
 .card-evo { font-size: 11px; white-space: nowrap; }
-.card-evo i { font-style: normal; color: #6c7fa8; }
+.card-evo i { font-style: normal; color: #7587ae; }
 .card-evo.evo6 { color: var(--evo6); }
 .card-evo.evo5 { color: var(--evo5); }
 .card-evo.evo4 { color: var(--evo4); }

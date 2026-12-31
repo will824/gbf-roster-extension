@@ -14,7 +14,7 @@ let roster      = { characters: [], weapons: [], summons: [] };
 let paginations = { characters: {}, weapons: {}, summons: {} };
 let scans       = {};     // "<category>/<place>" → scan, written by background.js
 let totals      = {};     // category → place → items the game says are there
-let lastError   = null;   // last failed save, until the next good one
+let saveErrors  = {};     // last failed save, until the next good one, from local and session storage
 let activeTab    = 'characters';
 let activeEl     = 'all';
 let activeEvo    = 'all';
@@ -327,10 +327,10 @@ async function loadFromStorage() {
     'last_full_sync_characters', 'last_full_sync_weapons', 'last_full_sync_summons',
     'scans', 'totals', 'last_error',
   ]);
-  const session = await chrome.storage.session.get('session_added');
+  const session = await chrome.storage.session.get(['session_added', 'save_error']);
   scans     = res.scans  || {};
   totals    = res.totals || {};
-  lastError = res.last_error || null;
+  saveErrors = { local: res.last_error, session: session.save_error };
   lastFullSyncs = {
     characters: res.last_full_sync_characters || 0,
     weapons:    res.last_full_sync_weapons    || 0,
@@ -375,7 +375,12 @@ document.getElementById('sync-toggle-btn').addEventListener('click', async () =>
   const res = await chrome.storage.local.get('sync_enabled');
   const current = res.sync_enabled !== false;
   // The new session makes answers to earlier requests void (see background.js)
-  await chrome.storage.local.set({ sync_enabled: !current, sync_session: crypto.randomUUID() });
+  try {
+    await chrome.storage.local.set({ sync_enabled: !current, sync_session: crypto.randomUUID() });
+  } catch (e) {
+    showStatus(`❌ Could not ${current ? 'pause' : 'resume'}: ${e.message}`, 'error', 8000);
+    return;
+  }
   applySyncToggleUI(!current);
   showStatus(!current ? '▶ Sync resumed — capturing game traffic' : '⏸ Sync paused — game traffic ignored', 'success');
 });
@@ -385,14 +390,15 @@ document.getElementById('sync-toggle-btn').addEventListener('click', async () =>
 // LIVE; the database tables are drawn by whoever saves them.
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'session' && changes.session_added) updateSession(changes.session_added.newValue);
+  const error = area === 'session' ? changes.save_error : changes.last_error;
+  if (error) {
+    saveErrors[area] = error.newValue;
+    updateSaveError();
+  }
   if (area !== 'local') return;
 
   if ('sync_enabled' in changes) {
     applySyncToggleUI(changes.sync_enabled.newValue !== false);
-  }
-  if (changes.last_error) {
-    lastError = changes.last_error.newValue || null;
-    updateSaveError();
   }
 
   // a table synced or imported in another viewer page
@@ -544,6 +550,7 @@ function updatePageInfo() {
 
 function updateSaveError() {
   const bar = document.getElementById('save-error');
+  const lastError = saveErrors.local || saveErrors.session;
   bar.classList.toggle('hidden', !lastError);
   bar.textContent = lastError
     ? `⚠ Last save failed (${formatLastSeen(lastError.at)}): ${lastError.message} — browse that page again, or repeat the import, to retry`

@@ -216,14 +216,25 @@ function enqueue(job) {
   return result;
 }
 
-// Shown by the viewer until the next good save sets `last_error` back to null.
+// Save roster data. A good save ends the error of an earlier one, and keeps room
+// for the next: an error must fit in when the storage is exactly full.
+const ERROR_SPACE = ' '.repeat(400);
+
+async function save(values) {
+  await chrome.storage.local.set({ ...values, last_updated: Date.now(), last_error: null, error_space: ERROR_SPACE });
+  await chrome.storage.session.remove('save_error').catch(e => console.warn('[GBF Roster] Old error kept:', e.message));
+}
+
+// Shown by the viewer until the next good save. It goes to both storages: session
+// storage has a limit of its own, local storage outlives the browser.
 async function recordError(e) {
   console.error('[GBF Roster] Save failed:', e.message);
-  try {
-    await chrome.storage.local.set({ last_error: { message: e.message, at: Date.now() } });
-  } catch (err) {
-    console.error('[GBF Roster] Could not store the error:', err.message);
-  }
+  const error = { message: String(e.message).slice(0, 200), at: Date.now() };
+  const stored = await Promise.allSettled([
+    chrome.storage.session.set({ save_error: error }),
+    chrome.storage.local.set({ last_error: error, error_space: '' }),
+  ]);
+  stored.filter(s => s.reason).forEach(s => console.error('[GBF Roster] Could not store the error:', s.reason.message));
 }
 
 // Fetch a DB URL with no CORS restrictions (background service worker privilege)
@@ -530,7 +541,7 @@ async function handlePickup(ids) {
   if (kept.length < scans.length) update.scans = Object.fromEntries(kept);
 
   if (Object.keys(update).length) {
-    await chrome.storage.local.set({ ...update, last_updated: Date.now(), last_error: null });
+    await save(update);
   }
 }
 
@@ -558,10 +569,7 @@ async function handleItems({ category, items, place = null, pagination, filtered
   const saved  = readSaved(category, res[category]);
   const merged = upsertItems(category, saved, items, place, now);
   let list = merged.items;
-  const update = {
-    last_updated: now,
-    last_error:   null,
-  };
+  const update = {};
 
   // Mixed crate pages and pages without a known place have no pagination.
   if (place && pagination) {
@@ -606,7 +614,7 @@ async function handleItems({ category, items, place = null, pagination, filtered
   }
 
   update[category] = list;
-  await chrome.storage.local.set(update);
+  await save(update);
   if (merged.added) await countSession(merged.added);
 }
 
@@ -614,8 +622,12 @@ async function handleItems({ category, items, place = null, pagination, filtered
 // Items added since the browser started: session storage outlives a stop of the
 // service worker and is emptied when the browser closes.
 async function countSession(added) {
-  const { session_added = 0 } = await chrome.storage.session.get('session_added');
-  await chrome.storage.session.set({ session_added: session_added + added });
+  try {
+    const { session_added = 0 } = await chrome.storage.session.get('session_added');
+    await chrome.storage.session.set({ session_added: session_added + added });
+  } catch (e) {
+    console.warn('[GBF Roster] Not counted:', e.message);   // the items are saved
+  }
 }
 
 // Earlier versions kept the count in local storage, where it never reset
@@ -722,12 +734,12 @@ async function importRoster(lists) {
     update[key] = items;
   });
 
-  if (added) await chrome.storage.local.set({ ...update, last_updated: Date.now(), last_error: null });
+  if (added) await save(update);
   return { added, existing: known };
 }
 
 async function clearStore() {
-  await chrome.storage.local.set({
+  await save({
     characters:             [],
     weapons:                [],
     summons:                [],
@@ -739,8 +751,6 @@ async function clearStore() {
     last_full_sync_characters:   0,
     last_full_sync_weapons:      0,
     last_full_sync_summons:      0,
-    last_updated:                Date.now(),
-    last_error:                  null,
   });
   await chrome.storage.session.set({ session_added: 0 });
 }

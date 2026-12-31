@@ -30,6 +30,8 @@ function fakeStorage(initial) {
     data,
     listeners: [],            // chrome.storage.onChanged of the game pages
     failNextSet: null,
+    quota: Infinity,          // in bytes, counted as Chrome does: keys and JSON values
+    used: (all = data) => Object.entries(all).reduce((sum, [k, v]) => sum + Buffer.byteLength(k + (JSON.stringify(v) ?? '')), 0),
     async get(keys) {
       await tick();
       const out = {};
@@ -41,6 +43,9 @@ function fakeStorage(initial) {
       const error = storage.failNextSet;
       storage.failNextSet = null;
       if (error) throw new Error(error);
+      if (storage.quota < Infinity && storage.used({ ...data, ...values }) > storage.quota) {
+        throw new Error('Resource::kQuotaBytes quota exceeded');
+      }
       Object.assign(data, structuredClone(values));
       const changes = Object.fromEntries(Object.entries(values).map(([k, newValue]) => [k, { newValue }]));
       storage.listeners.forEach(fn => fn(structuredClone(changes), 'local'));

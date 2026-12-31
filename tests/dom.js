@@ -144,8 +144,9 @@ const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(reso
 
 // Opens the viewer on `data` (chrome.storage.local). Pass the `localStorage` of
 // an earlier page to open it again.
-// `reply` answers the messages the page sends to background.js
-async function openViewer(data = {}, { localStorage = fakeLocalStorage(), reply = () => ({ ok: true }) } = {}) {
+// `reply` answers the messages the page sends to background.js, `session` is
+// chrome.storage.session, and `failSet` is why the page cannot save.
+async function openViewer(data = {}, { localStorage = fakeLocalStorage(), reply = () => ({ ok: true }), session = {}, failSet = null } = {}) {
   const document = createDocument();
   const writes = [];          // what the page saves to chrome.storage.local
   const downloads = [];       // what the page offers as a file
@@ -172,9 +173,9 @@ async function openViewer(data = {}, { localStorage = fakeLocalStorage(), reply 
       storage: {
         local: {
           get: async keys => structuredClone(Object.fromEntries([].concat(keys).filter(k => k in data).map(k => [k, data[k]]))),
-          set: async values => { writes.push(values); Object.assign(data, values); },
+          set: async values => { if (failSet) throw new Error(failSet); writes.push(values); Object.assign(data, values); },
         },
-        session: { get: async () => ({}) },
+        session: { get: async keys => structuredClone(Object.fromEntries([].concat(keys).filter(k => k in session).map(k => [k, session[k]]))) },
         onChanged: { addListener: callback => { onChanged = callback; } },
       },
       runtime: { sendMessage: async message => reply(message) },
@@ -197,10 +198,10 @@ async function openViewer(data = {}, { localStorage = fakeLocalStorage(), reply 
       menu.dispatch('change');
     },
     // a change saved by background.js, and the redraw that follows it
-    change(values) {
+    change(values, area = 'local') {
       const changes = Object.fromEntries(Object.entries(values).map(([k, newValue]) => [k, { newValue }]));
-      Object.assign(data, values);
-      onChanged(changes, 'local');
+      Object.assign(area === 'local' ? data : session, values);
+      onChanged(changes, area);
       run();
     },
     cards: () => document.querySelectorAll('.card'),

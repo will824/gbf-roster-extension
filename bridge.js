@@ -13,7 +13,10 @@ window.addEventListener('message', event => {
 
   const { __gbfRoster, ...msg } = event.data;
   try {
-    chrome.runtime.sendMessage(msg).catch(() => {
+    chrome.runtime.sendMessage(msg).then(answer => {
+      // Refused because of a pause or Resume this page has not heard of
+      if (answer?.stale) postSyncState();
+    }).catch(() => {
       // Background service worker may be sleeping — ignore
     });
   } catch (_) {
@@ -25,12 +28,16 @@ console.log('[GBF Roster] Bridge active ✅');
 
 // ── Sync-enabled relay ───────────────────────────────────────────────────────
 // Post the persisted sync state to the MAIN world so content.js can read it on load.
-chrome.storage.local.get('sync_enabled', res => {
-  window.postMessage({ __gbfRosterSync: true, syncEnabled: res.sync_enabled !== false }, '*');
-});
+function postSyncState() {
+  chrome.storage.local.get(['sync_enabled', 'sync_session'], res => {
+    window.postMessage({
+      __gbfRosterSync: true, syncEnabled: res.sync_enabled !== false, session: res.sync_session ?? null,
+    }, '*');
+  });
+}
+postSyncState();
 
 // Relay any future toggle changes from the viewer to the page.
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area !== 'local' || !('sync_enabled' in changes)) return;
-  window.postMessage({ __gbfRosterSync: true, syncEnabled: changes.sync_enabled.newValue !== false }, '*');
+  if (area === 'local' && ('sync_enabled' in changes || 'sync_session' in changes)) postSyncState();
 });

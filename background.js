@@ -101,13 +101,11 @@ async function handleMessage(msg, sender) {
   switch (msg?.type) {
     case 'GBF_ITEMS':
       if (!isFromGame(sender) || !isValidCapture(msg)) return refused;
-      await enqueue(() => handleItems(msg));
-      return { ok: true };
+      return enqueue(() => saveIfSyncing(msg, () => handleItems(msg)));
 
     case 'GBF_CRATE_RECEIVED':
       if (!isFromGame(sender) || !isValidPickup(msg)) return refused;
-      await enqueue(() => handlePickup(msg.ids));
-      return { ok: true };
+      return enqueue(() => saveIfSyncing(msg, () => handlePickup(msg.ids)));
 
     case 'GBF_CLEAR':
       if (!isFromViewer(sender)) return refused;
@@ -185,7 +183,7 @@ function isValidCapture(msg) {
   }
 
   if (category === 'characters' || items.length > CRATE_PAGE_SIZE
-      || !hasOnlyKeys(msg, ['type', 'category', 'items', 'place', 'pagination', 'filtered'])
+      || !hasOnlyKeys(msg, ['type', 'category', 'items', 'place', 'pagination', 'filtered', 'session'])
       || !items.every(item => hasOnlyKeys(item, ['instance_id', 'master_id', 'image_id', 'rarity', 'number'])
         && isCrateItem(item))) return false;
 
@@ -201,7 +199,7 @@ function isValidCapture(msg) {
 
 function isValidPickup(msg) {
   const { ids } = msg;
-  return hasOnlyKeys(msg, ['type', 'ids']) && Array.isArray(ids)
+  return hasOnlyKeys(msg, ['type', 'ids', 'session']) && Array.isArray(ids)
     && ids.length > 0 && ids.length <= MAX_PICKUP_IDS && ids.every(isCrateId);
 }
 
@@ -484,6 +482,20 @@ function unknownCrateStats(item) {
 }
 
 // ── Capture ────────────────────────────────────────────────────────────────
+// Every pause and Resume stores a new `sync_session`, and a capture brings the
+// one its request was sent in. A game page can learn of a pause late, or not at
+// all, so the stored values decide, at the moment of saving. A page loaded before
+// an update can still run the script of the earlier version: its captures bring no
+// session, and defaults for whatever a row did not have, so they are refused too.
+async function saveIfSyncing({ session }, save) {
+  const { sync_enabled, sync_session = null } = await chrome.storage.local.get(['sync_enabled', 'sync_session']);
+  if (sync_enabled === false || session !== sync_session) {
+    return { ok: false, stale: true, error: 'Sync was paused after this request' };
+  }
+  await save();
+  return { ok: true };
+}
+
 // The queue orders pickup and page writes. Session storage keeps the IDs after
 // the worker sleeps, for as long as a tab could still deliver an old response.
 function pickupKey(id) {
@@ -491,8 +503,7 @@ function pickupKey(id) {
 }
 
 async function handlePickup(ids) {
-  const res = await chrome.storage.local.get(['weapons', 'summons', 'scans', 'sync_enabled']);
-  if (res.sync_enabled === false) return;
+  const res = await chrome.storage.local.get(['weapons', 'summons', 'scans']);
 
   const received = new Set(ids);
   await chrome.storage.session.set(Object.fromEntries(ids.map(id => [pickupKey(id), true])));
@@ -525,11 +536,8 @@ async function handlePickup(ids) {
 
 async function handleItems({ category, items, place = null, pagination, filtered }) {
   const crate = isCratePlace(place);
-  const keys = [category, 'scans', 'totals'];
-  if (crate) keys.push('sync_enabled');
-  const res = await chrome.storage.local.get(keys);
+  const res = await chrome.storage.local.get([category, 'scans', 'totals']);
   if (crate) {
-    if (res.sync_enabled === false) return;
     const pickedUp = items.length ? await chrome.storage.session.get(items.map(item => pickupKey(item.instance_id))) : {};
     if (Object.keys(pickedUp).length) {
       items = items.filter(item => !pickedUp[pickupKey(item.instance_id)]);

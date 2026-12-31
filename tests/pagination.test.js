@@ -94,7 +94,7 @@ for (const change of UNREADABLE) {
       weapons: [{ instance_id: 'mine', place: 'inventory' }, { instance_id: 'boxed', place: 'stash:1' }],
     });
     const capture = (place, items, pagination) => ext.send(
-      { type: 'GBF_ITEMS', category: 'weapons', place, items, pagination, filtered: false },
+      { type: 'GBF_ITEMS', category: 'weapons', place, items, pagination, filtered: false, session: null },
       GAME_SENDER,
     );
     const page = { current: 1, last: 2, count: 2, sort: 's' };

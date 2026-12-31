@@ -28,6 +28,7 @@ function fakeStorage(initial) {
   const data = structuredClone(initial);
   const storage = {
     data,
+    listeners: [],            // chrome.storage.onChanged of the game pages
     failNextSet: null,
     async get(keys) {
       await tick();
@@ -41,6 +42,8 @@ function fakeStorage(initial) {
       storage.failNextSet = null;
       if (error) throw new Error(error);
       Object.assign(data, structuredClone(values));
+      const changes = Object.fromEntries(Object.entries(values).map(([k, newValue]) => [k, { newValue }]));
+      storage.listeners.forEach(fn => fn(structuredClone(changes), 'local'));
     },
     async remove(keys) {
       await tick();
@@ -98,22 +101,32 @@ function createExtension(initial = {}, { wiki = [{ id: '1' }], storage = fakeSto
   };
 }
 
-// A game tab: content.js and bridge.js sharing one window
-function createPage(extension) {
+// A game tab: content.js and bridge.js sharing one window. A `slow` page hears
+// of the stored state only after greet(); a `deaf` one gets no storage events.
+function createPage(extension, { slow = false } = {}) {
   const listeners = [];
   const sent      = [];    // what the bridge sent to the background
   const answers   = [];
   let nextBody = '';
   let nextStatus = 200;
+  let held = null;         // while set, answers wait for it
+  let heldBody = null;     // likewise their bodies
+  const greetings = [];
+  const page = { extension, deaf: false };
 
   function FakeXHR() {
     const handlers = [];
     this.open = () => {};
     this.send = () => {
-      this.readyState = 4;
-      this.status = nextStatus;
-      this.responseText = nextBody;
-      handlers.forEach(fn => fn());
+      const [status, body] = [nextStatus, nextBody];
+      const answer = () => {
+        this.readyState = 4;
+        this.status = status;
+        this.responseText = body;
+        handlers.forEach(fn => fn());
+      };
+      if (held) held.then(answer);
+      else answer();
     };
     this.addEventListener = (_type, fn) => handlers.push(fn);
   }
@@ -122,8 +135,9 @@ function createPage(extension) {
     location: { href: `${GAME}/`, origin: GAME },
     XMLHttpRequest: FakeXHR,
     fetch: async () => {
-      const body = nextBody;
-      return { ok: nextStatus >= 200 && nextStatus < 300, clone: () => ({ text: async () => body }) };
+      const [status, body] = [nextStatus, nextBody];
+      await held;
+      return { ok: status >= 200 && status < 300, clone: () => ({ text: async () => { await heldBody; return body; } }) };
     },
     addEventListener: (type, fn) => { if (type === 'message') listeners.push(fn); },
     postMessage: data => listeners.forEach(fn => fn({ source: window, data: structuredClone(data) })),
@@ -136,14 +150,21 @@ function createPage(extension) {
       runtime: {
         sendMessage: msg => {
           sent.push(structuredClone(msg));
-          const answer = extension.send(msg, GAME_SENDER);
+          const answer = page.extension.send(msg, GAME_SENDER);
           answers.push(answer);
           return answer;
         },
       },
       storage: {
-        local: { get: (_key, callback) => callback({}) },
-        onChanged: { addListener() {} },
+        local: {
+          get: (keys, callback) => {
+            const { data } = extension.storage;
+            const answer = () => callback(structuredClone(Object.fromEntries([].concat(keys).filter(k => k in data).map(k => [k, data[k]]))));
+            if (slow) greetings.push(answer);
+            else answer();
+          },
+        },
+        onChanged: { addListener: fn => extension.storage.listeners.push((...args) => page.deaf || fn(...args)) },
       },
     },
   });
@@ -153,9 +174,40 @@ function createPage(extension) {
     return Promise.all(answers.splice(0));
   }
 
-  return {
+  return Object.assign(page, {
     window,
     sent,
+    greet() {
+      slow = false;
+      greetings.splice(0).forEach(answer => answer());
+    },
+    // The game sends a request; answer() lets the response come in. Through 'body'
+    // the response is there at once and only its body is late.
+    async request(route, response, { method = 'GET', via = 'fetch' } = {}) {
+      let release;
+      const wait = new Promise(resolve => { release = resolve; });
+      if (via === 'body') heldBody = wait;
+      else held = wait;
+      nextBody = JSON.stringify(response);
+      nextStatus = 200;
+      if (via !== 'xhr') {
+        window.fetch(route, { method });
+      } else {
+        const xhr = new window.XMLHttpRequest();
+        xhr.open(method, route);
+        xhr.send();
+      }
+      held = null;
+      await tick();
+      heldBody = null;
+      return {
+        async answer() {
+          release();
+          await tick();
+          return settle();
+        },
+      };
+    },
     // The game requests `route` and receives `response`
     async browse(route, response, { method = 'GET', status = 200, raw = JSON.stringify(response) } = {}) {
       nextBody = raw;
@@ -163,15 +215,14 @@ function createPage(extension) {
       await window.fetch(`${route}?_=1&uid=2`, { method });
       return settle();
     },
-    async browseXHR(route, response, { method = 'POST', status = 200, raw = JSON.stringify(response) } = {}) {
+    async browseXHR(route, response, { method = 'POST', status = 200, raw = JSON.stringify(response), xhr = new window.XMLHttpRequest() } = {}) {
       nextBody = raw;
       nextStatus = status;
-      const xhr = new window.XMLHttpRequest();
       xhr.open(method, new URL(`${route}?_=1&uid=2`, GAME).href);
       xhr.send();
       return settle();
     },
-  };
+  });
 }
 
 module.exports = { load, createExtension, createPage, GAME_SENDER, VIEWER_SENDER, EXT_ID };

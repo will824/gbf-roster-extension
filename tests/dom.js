@@ -6,6 +6,7 @@
 const fs   = require('node:fs');
 const path = require('node:path');
 const vm   = require('node:vm');
+const { randomUUID } = require('node:crypto');
 
 const VIEWER = path.join(__dirname, '../viewer');
 const VOID = new Set(['meta', 'link', 'input', 'img', 'br', 'line', 'rect', 'circle', 'ellipse', 'path', 'polyline']);
@@ -155,6 +156,7 @@ async function openViewer(data = {}, { localStorage = fakeLocalStorage(), reply 
   const context = vm.createContext({
     document,
     localStorage,
+    crypto: { randomUUID },
     console: { log() {}, warn() {}, error() {} },
     Option: function (text, value) {
       const option = document.createElement('option');

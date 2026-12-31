@@ -195,7 +195,7 @@ test('a successful pickup removes only the named crate rows, for one or many gif
   await page.browseXHR('/present/receive', receive([gift(2, 2), gift(3), gift(4, 3)]));
   assert.deepEqual(ext.data.weapons, [bag, stash, saved(4)]);
   assert.deepEqual(ids(ext, 'summons'), []);
-  assert.deepEqual(page.sent[1], { type: 'GBF_CRATE_RECEIVED', ids: ['crate:2', 'crate:3'] });
+  assert.deepEqual(page.sent[1], { type: 'GBF_CRATE_RECEIVED', ids: ['crate:2', 'crate:3'], session: null });
 });
 
 test('unrecognized or unsuccessful pickups remove nothing', async () => {
@@ -242,17 +242,17 @@ test('a pickup that wins the race against the first save still suppresses the ol
 test('crate captures and pickups honor Pause, including messages that race the sync relay', async () => {
   const ext = createExtension({ weapons: [saved(1)] });
   const page = createPage(ext);
+  page.deaf = true;
   await ext.storage.set({ sync_enabled: false });
   await pickup(page, gift(1));
   await page.browse('/present/list/1/0/1', crateList([gift(2)]));
   assert.deepEqual(ext.data.weapons, [saved(1)]);
-  assert.equal(page.sent.length, 2);
+  assert.equal(page.sent.length, 1, 'the first refusal tells the page');
 
-  page.window.postMessage({ __gbfRosterSync: true, syncEnabled: false });
   await ext.storage.set({ sync_enabled: true });
   await pickup(page, gift(1));
   await page.browse('/present/list/1/0/1', crateList([gift(2)]));
-  assert.equal(page.sent.length, 2);
+  assert.equal(page.sent.length, 1);
   assert.deepEqual(ext.data.weapons, [saved(1)]);
 
   page.window.postMessage({ __gbfRosterSync: true, syncEnabled: true });
@@ -263,8 +263,8 @@ test('crate captures and pickups honor Pause, including messages that race the s
 test('crate messages refuse forged senders, fields, IDs and oversized arrays', async () => {
   const ext = createExtension({ weapons: [bag, stash, saved(1)] });
   const { place, level, evolution, skill_level, ...item } = saved(8);
-  const capture = { type: 'GBF_ITEMS', category: 'weapons', items: [item], place };
-  const picked = { type: 'GBF_CRATE_RECEIVED', ids: ['crate:1'] };
+  const capture = { type: 'GBF_ITEMS', category: 'weapons', items: [item], place, session: null };
+  const picked = { type: 'GBF_CRATE_RECEIVED', ids: ['crate:1'], session: null };
   for (const msg of [capture, picked]) {
     for (const sender of [VIEWER_SENDER, { ...GAME_SENDER, id: 'other' }, { ...GAME_SENDER, tab: null }]) {
       assert.equal((await ext.send(msg, sender)).ok, false);

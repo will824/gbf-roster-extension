@@ -8,7 +8,7 @@ const { ids, browseInventory } = require('./game');
 const stored = ext => (ext.data.weapons || []).map(i => i.instance_id).sort();
 
 const capture = id => ({
-  type: 'GBF_ITEMS', category: 'weapons', place: 'inventory',
+  type: 'GBF_ITEMS', category: 'weapons', place: 'inventory', session: null,
   items: [{ instance_id: id }],
   pagination: { current: 1, last: 1, count: 1, sort: 'a' }, filtered: false,
 });

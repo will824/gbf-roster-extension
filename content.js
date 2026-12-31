@@ -7,10 +7,18 @@
 
   // ── Sync toggle ──────────────────────────────────────────────────────────────
   // Default ON; bridge.js will post the real persisted value shortly after load.
-  let syncEnabled = true;
+  // Every pause and Resume has its own `session`. A request keeps the state it
+  // was sent in, and its answer counts only while that is still the present one.
+  let sync = { enabled: true, session: null, known: false };
   window.addEventListener('message', event => {
     if (event.source !== window || !event.data?.__gbfRosterSync) return;
-    syncEnabled = event.data.syncEnabled !== false;
+    const enabled = event.data.syncEnabled !== false;
+    const session = event.data.session ?? null;
+    if (!sync.known) {
+      Object.assign(sync, { enabled, session, known: true });   // for the first requests too
+    } else if (enabled !== sync.enabled || session !== sync.session) {
+      sync = { enabled, session, known: true };
+    }
   });
 
   // ── Lists the game serves ───────────────────────────────────────────────────
@@ -55,9 +63,14 @@
   }
 
   // The route of a request whose response is worth reading, else null. Decided
-  // from the address, so that no other response is copied or parsed.
-  function captureRoute(url, method) {
-    return syncEnabled ? routeFor(url, method.toUpperCase()) : null;
+  // from the address, so that no other response is copied or parsed. `sent` is
+  // the sync state the request was sent in.
+  function captureRoute(url, method, sent) {
+    return isCurrent(sent) ? routeFor(url, method.toUpperCase()) : null;
+  }
+
+  function isCurrent(sent) {
+    return sent === sync && sent.enabled;
   }
 
   // ── XHR Intercept ───────────────────────────────────────────────────────────
@@ -66,6 +79,7 @@
     const xhr = new OrigXHR();
     let url = '';
     let method = '';
+    let sent = sync;
     let listening = false;
     const origOpen = xhr.open.bind(xhr);
     const origSend = xhr.send.bind(xhr);
@@ -73,8 +87,8 @@
     function onStateChange() {
       if (xhr.readyState !== 4 || xhr.status < 200 || xhr.status > 299) return;
       try {
-        const route = captureRoute(url, method);
-        if (route) handleResponse(route, xhr.responseText);
+        const route = captureRoute(url, method, sent);
+        if (route) handleResponse(route, xhr.responseText, sent);
       } catch (_) {}
     }
     xhr.send = (...a) => {
@@ -83,6 +97,7 @@
         listening = true;
         xhr.addEventListener('readystatechange', onStateChange);
       }
+      sent = sync;
       return origSend(...a);
     };
     return xhr;
@@ -94,19 +109,21 @@
   // ── Fetch Intercept ─────────────────────────────────────────────────────────
   const origFetch = window.fetch.bind(window);
   window.fetch = async (input, init) => {
+    const sent = sync;
     const res = await origFetch(input, init);
     // The page gets its response whatever happens here
     try {
-      const route = captureRoute(input?.url || String(input), String(init?.method ?? input?.method ?? 'GET'));
+      const route = captureRoute(input?.url || String(input), String(init?.method ?? input?.method ?? 'GET'), sent);
       if (route && res.ok) {
-        res.clone().text().then(t => handleResponse(route, t)).catch(() => {});
+        res.clone().text().then(t => handleResponse(route, t, sent)).catch(() => {});
       }
     } catch (_) {}
     return res;
   };
 
   // ── Router ──────────────────────────────────────────────────────────────────
-  function handleResponse(route, text) {
+  function handleResponse(route, text, sent) {
+    if (!isCurrent(sent)) return;   // paused while the body was read
     if (!/^[ \t\r\n]*\{/.test(text)) return;
     const data = JSON.parse(text);
     if (route.cratePickup) return handlePickup(data);
@@ -145,10 +162,9 @@
   }
 
   function sendCapture(message) {
-    if (!syncEnabled) return;  // paused by user
     // Post to window so the isolated-world bridge.js can relay to background.js.
     // chrome.runtime.sendMessage is not reliably available in MAIN world content scripts.
-    window.postMessage({ __gbfRoster: true, ...message }, '*');
+    window.postMessage({ __gbfRoster: true, ...message, session: sync.session }, '*');
   }
 
   // The gift box uses a separate ID series. Keep its identifiers as strings.

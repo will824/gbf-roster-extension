@@ -374,7 +374,8 @@ function applySyncToggleUI(enabled) {
 document.getElementById('sync-toggle-btn').addEventListener('click', async () => {
   const res = await chrome.storage.local.get('sync_enabled');
   const current = res.sync_enabled !== false;
-  await chrome.storage.local.set({ sync_enabled: !current });
+  // The new session makes answers to earlier requests void (see background.js)
+  await chrome.storage.local.set({ sync_enabled: !current, sync_session: crypto.randomUUID() });
   applySyncToggleUI(!current);
   showStatus(!current ? '▶ Sync resumed — capturing game traffic' : '⏸ Sync paused — game traffic ignored', 'success');
 });

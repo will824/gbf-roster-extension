@@ -757,6 +757,12 @@ function inView(card) {
   const box = card.getBoundingClientRect?.();
   return !!box && box.bottom > STICKY_HEIGHT && box.top < window.innerHeight;
 }
+// Enough of the card to see the mark around it
+function showsFocus(card) {
+  const box = card.getBoundingClientRect?.();
+  const middle = box && (box.top + box.bottom) / 2;
+  return middle > STICKY_HEIGHT && middle < window.innerHeight;
+}
 // At the top of the page there is no place to lose
 function firstVisibleCard() {
   if (typeof window === 'undefined' || !window.scrollY) return null;
@@ -1244,8 +1250,8 @@ document.addEventListener('keydown', e => {
   setDbPanel(false);
   if (inside) dbButton.focus();
 });
-// ✕ and Escape: the focus returns to the card of the item shown, unless the user
-// is busy in another control
+// ✕ and Escape: the focus returns to the card of the item shown, or to one on screen
+// when the list was scrolled away from it, unless the user is busy in another control
 function dismissDetail() {
   if (!detail) return;
   const grid  = document.getElementById('grid');
@@ -1254,7 +1260,9 @@ function dismissDetail() {
     || document.getElementById('detail-panel').contains(focus);
   const at = shownItems.indexOf(sameItem(shownItems, detail.item));
   closeDetail();
-  if (from) grid.children[at]?.focus({ preventScroll: true });
+  if (!from) return;
+  const cards = Array.from(grid.children);
+  (cards[at] && showsFocus(cards[at]) ? cards[at] : cards.find(showsFocus) || cards[at])?.focus({ preventScroll: true });
 }
 
 function closeDetail() {

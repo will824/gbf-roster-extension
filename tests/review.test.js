@@ -186,3 +186,32 @@ test('the same table saved again redraws nothing, but its new date is shown', as
   ui.cards().forEach((card, i) => assert.equal(card, cards[i], 'the cards were drawn again'));
   assert.notEqual(ui.get('sync-age-weapons').textContent, before);
 });
+
+// ── The focus after a long scroll ──────────────────────────────────────────
+
+test('closing the panel gives the focus to a card on screen and does not scroll', async () => {
+  const weapons = Array.from({ length: 60 }, (_, i) => ({ instance_id: `w${i}`, master_id: '1', evolution: 0, level: 100 - i }));
+  const window = { innerHeight: 800, scrollY: 0, moved: 0, scrollBy(_x, y) { this.scrollY += y; this.moved += Math.abs(y); } };
+  const ui = await open({ ...data(), weapons }, { window });
+  // one card a row, 180 high; the first one starts below the header
+  ui.cards().forEach((card, i) => {
+    card.getBoundingClientRect = () => ({ top: 130 + i * 200 - window.scrollY, bottom: 310 + i * 200 - window.scrollY });
+  });
+  const seen = () => ui.cards().indexOf(focused(ui));
+
+  for (const close of [() => ui.key('Escape'), () => ui.get('detail-close').click()]) {
+    for (const [opened, scrollY, expected] of [
+      [0, 0, 0], [2, 100, 2],                     // still on screen
+      [0, 6000, 30], [0, 6100, 31],               // far below; the card cut off at the top does not count
+      [50, 0, 0], [50, 1000, 5],                  // far above
+    ]) {
+      window.scrollY = opened * 200;
+      press(ui.cards()[opened]);
+      Object.assign(window, { scrollY, moved: 0 });
+      close();
+      assert.equal(isOpen(ui), false);
+      assert.equal(seen(), expected, `opened ${opened}, scrolled to ${scrollY}`);
+      assert.equal(window.moved, 0);
+    }
+  }
+});

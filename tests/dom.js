@@ -144,8 +144,9 @@ const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(reso
 // Opens the viewer on `data` (chrome.storage.local). Pass the `localStorage` of
 // an earlier page to open it again.
 // `reply` answers the messages the page sends to background.js, `session` is
-// chrome.storage.session.
-async function openViewer(data = {}, { localStorage = fakeLocalStorage(), reply = () => ({ ok: true }), session = {} } = {}) {
+// chrome.storage.session, and `window` has a size and a scroll position for tests that
+// give the elements a place.
+async function openViewer(data = {}, { localStorage = fakeLocalStorage(), reply = () => ({ ok: true }), session = {}, window } = {}) {
   const document = createDocument();
   const writes = [];          // what the page saves to chrome.storage.local
   const downloads = [];       // what the page offers as a file
@@ -155,6 +156,7 @@ async function openViewer(data = {}, { localStorage = fakeLocalStorage(), reply 
 
   const context = vm.createContext({
     document,
+    ...(window && { window }),
     localStorage,
     console: { log() {}, warn() {}, error() {} },
     Option: function (text, value) {

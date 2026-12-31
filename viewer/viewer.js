@@ -674,7 +674,6 @@ document.querySelectorAll('.tab').forEach(btn => {
     activeSort = 'stars';
     activeExtra.clear();
     activePlaces.clear();
-    activeStashes.clear();
     document.querySelectorAll('[data-el]').forEach(p => setPillPressed(p, p.dataset.el === 'all'));
     document.querySelectorAll('[data-extra]').forEach(p => setPillPressed(p, false));
     document.getElementById('evo-select').value = 'all';

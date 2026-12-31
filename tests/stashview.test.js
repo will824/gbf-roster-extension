@@ -103,9 +103,10 @@ test('Stash shows one pill per stash with items, by number, and unknown ones sha
   // together with another place
   ui.click('[data-place="crate"]');
   assert.deepEqual(tags(ui).sort(), ['Crate', 'Stash', 'Stash', 'Stash 3', 'Stash 3']);
+  pill(ui, 'Other').click();
+  assert.deepEqual(tags(ui).sort(), ['Crate', 'Stash 3', 'Stash 3']);
   ui.click('[data-place="crate"]');
   pill(ui, '3 · My swords').click();
-  pill(ui, 'Other').click();
   assert.equal(count(ui), 6);
 });
 

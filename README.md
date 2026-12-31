@@ -117,9 +117,10 @@ A scan covers one category in one place. For weapons and summons, the inventory,
 
 - Opening page 1 of an unfiltered list starts a scan. The other pages may follow in any order, and a page may be loaded again.
 - It is complete once every page has been seen, no item was on two pages, and the number of items is exactly what the game says the list holds.
-- It is dropped, and nothing is removed, when the list changes on the way: another number of items or pages, another sort order, a page that comes back with other items, an item that turns up on a second page, or a crate pick-up that changes the list. Open page 1 to start again.
+- It is dropped, and nothing is removed, when the list changes on the way: another number of items or pages, another sort order, a page that comes back with other items, an item that turns up on a second page, or a crate pick-up that changes the list. Pausing or resuming drops it too. Open page 1 to start again.
+- It is also dropped when a page shows an item that was saved in another place, because both lists have changed then. After you move items between the inventory and a stash, the first scan can therefore end on the page that shows a moved item: go through the list again from page 1.
 - Each page counts for 60 minutes.
-- An answer of the game that contradicts itself or holds rows the extension cannot read ends the scan too. Its readable items are still added and updated. Failed requests are ignored.
+- An answer of the game that contradicts itself, such as a page without the rows its numbers call for, or that holds rows the extension cannot read, ends the scan too. Its readable items are still added and updated. Failed requests are ignored.
 - One limit: if one item leaves the list and another arrives while you are scanning, the total stays the same. If no page you load afterwards shows the change, an item that shifted onto a page you have already seen can be removed. It comes back when you view its page again.
 
 **Used-up items** (sold, reduced, used as material) stay in the viewer until the next complete scan of the place they were in. When more items are saved for a place than the game says it holds, the viewer shows `N saved items may no longer exist - scan all pages to clean up`.
@@ -146,24 +147,22 @@ The viewer shows the status of each scan:
 |---|---|
 | `✓ All captured — scroll again for new items` | The last scan of this place is complete |
 | `⚠ X of Y pages — scroll to load remaining` | More pages have to be seen |
-| `⚠ N of N pages, but only X of Y items — open page 1 to scan again` | The list shifted while you browsed it |
-| `⚠ N of N pages, but the game gave no item total — open page 1 to scan again` | A stored scan has no total to compare against |
 | `⚠ Scan expired — open page 1 to start again` | The scan was not finished within 60 minutes |
-| `⚠ No scan in progress — open page 1 and go through every page` | Nothing is being scanned, for example because the list changed during a scan |
+| `⚠ No scan in progress — open page 1 and go through every page` | Nothing is being scanned, for example because the list changed during a scan, or because the scan was started by an earlier version |
 | `The last page captured was filtered — it does not count towards a scan` | Turn the in-game filter off to scan |
 | `Last full sync: <date>` | Timestamp of the most recent complete inventory scan |
 
-If saving fails, the viewer shows the error until the next successful save, also when the browser's 10 MB for the extension are full.
+If saving the roster fails, the viewer shows the error until the next successful save of the roster. The notice can be lost in one case: the browser's 10 MB for the extension are completely full, with no room left even for the message, and you close the browser. It covers captures, roster imports and Clear, not the database: a failed database import or sync shows only a short message.
 
-**Pause** in the viewer's header stops capturing in every game tab. An answer to a request the game sent before or during the pause is not saved after you resume either: open that page again.
+**Pause** in the viewer's header stops capturing in every game tab. An answer to a request the game sent before or during the pause is not saved after you resume either: open that page again. The same goes for a list requested in the first moments of a game tab, before the extension knows whether it is paused.
 
 ---
 
 ## Importing
 
-**Roster files.** The Import button accepts roster exports, including versions 1.1.0, 1.2.0 and 1.3.0. Items you already have are never changed. An item needs an instance ID and a master ID; text and whole numbers are IDs, blank text and 0 are not. Invalid numeric stats become 0 for inventory and stash items. Crate items keep their place, quantity, and unknown stats. The viewer reports `N added, N already there, N skipped`.
+**Roster files.** The Import button accepts roster exports, including versions 1.1.0, 1.2.0 and 1.3.0. Items you already have are never changed. If an old roster holds two different items under one instance ID, both are kept, and no scan removes them; only Clear does. An item needs an instance ID and a master ID; text and whole numbers are IDs, blank text and 0 are not. Invalid numeric stats become 0 for inventory and stash items. Crate items keep their place, quantity, and unknown stats. The viewer reports `N added, N already there, N skipped`.
 
-**Database files** replace a table only if the new one has at least one row with a numeric ID. Otherwise the saved table is kept, and the viewer says which table was refused and why. Rows without a numeric ID are left out and counted, and the same applies to a sync from gbf.wiki.
+**Database files** replace a table, also one with the same date, but only if the new one has at least one row with a numeric ID. Otherwise the saved table is kept, and the viewer says which table was refused and why. Rows without a numeric ID are left out and counted, and the same applies to a sync from gbf.wiki.
 
 When an import fails, the message says why:
 

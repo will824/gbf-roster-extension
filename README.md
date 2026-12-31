@@ -223,6 +223,6 @@ Nothing else is contacted: the fonts are part of the extension. A link you click
 
 ## Disclaimer
 
-This is an unofficial fan tool, and you use it at your own risk. Granblue Fantasy and all related assets are property of Cygames, Inc.
+This is an unofficial fan tool, and you use it at your own risk. It does not modify the game: it reads the game page's requests and responses, and never changes them.
 
-To read your item lists, the extension wraps `XMLHttpRequest` and `fetch` on the game page. It only reads responses the game already receives, passes the game's requests and responses on unchanged, and sends no requests of its own to the game server. The viewer does load item images from the game's image server (see [Privacy](#privacy)).
+Granblue Fantasy, the Cygames logos and all related assets are property of Cygames, Inc.

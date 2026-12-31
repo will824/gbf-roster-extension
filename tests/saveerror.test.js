@@ -66,6 +66,48 @@ test('a storage filled by an earlier version, with no room for the error, still 
   assert.equal(await notice(ext), null);
 });
 
+test('the room kept for an error is never why a save or Clear fails', async () => {
+  // As 1.2.0 left the storage: no room kept, and hardly any free
+  const ext = createExtension();
+  const page = createPage(ext);
+  await page.browse(inventoryPath('weapon', 1), listPage('weapon', ids('w', 1, 5), 1));
+  const levelUp = level => page.browse('/party/weapon/1', { list: [{ param: { id: 'w1', level } }] });
+  const level = () => ext.data.weapons.find(i => i.instance_id === 'w1').level;
+  const legacy = free => {
+    delete ext.data.error_space;
+    fill(ext);
+    ext.storage.quota += free;
+  };
+
+  for (const [n, free] of [[2, 175], [3, 0], [4, 399]]) {
+    legacy(free);
+    const [answer] = await levelUp(n);
+    assert.deepEqual(answer, { ok: true }, `${free} bytes free`);
+    assert.equal(level(), n);
+    assert.equal(await notice(ext), null);
+  }
+
+  // the room of an earlier save is given back when a save needs it
+  delete ext.data.pad;
+  await levelUp(5);
+  fill(ext);
+  assert.equal((await levelUp(100))[0].ok, true);
+  assert.equal(level(), 100);
+
+  // and Clear works, also on a roster that is empty already
+  legacy(0);
+  for (let i = 0; i < 2; i++) {
+    assert.deepEqual(await ext.send({ type: 'GBF_CLEAR' }, VIEWER_SENDER), { ok: true });
+    legacy(0);
+  }
+  assert.deepEqual(stored(ext), []);
+
+  // with room again, the next save keeps some
+  delete ext.data.pad;
+  await levelUp(1);
+  assert.equal(ext.data.error_space.length, 400);
+});
+
 test('imports, Clear and pick-ups report a failed save too, and a good one ends it', async () => {
   const gift = { id: '5', item_kind_id: '1' };
   const SAVES = {

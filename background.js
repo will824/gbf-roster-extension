@@ -221,11 +221,19 @@ function enqueue(job) {
 }
 
 // Save roster data. A good save ends the error of an earlier one, and keeps room
-// for the next: an error must fit in when the storage is exactly full.
+// for the next: an error must fit in when the storage is exactly full. A save that
+// needs that room itself gets it.
 const ERROR_SPACE = ' '.repeat(400);
 
 async function save(values) {
-  await chrome.storage.local.set({ ...values, last_updated: Date.now(), last_error: null, error_space: ERROR_SPACE });
+  const all = { ...values, last_updated: Date.now(), last_error: null };
+  try {
+    await chrome.storage.local.set({ ...all, error_space: ERROR_SPACE });
+  } catch (e) {
+    if (!/quota/i.test(e.message)) throw e;
+    await chrome.storage.local.remove('error_space');
+    await chrome.storage.local.set(all);
+  }
   await chrome.storage.session.remove('save_error').catch(e => console.warn('[GBF Roster] Old error kept:', e.message));
 }
 

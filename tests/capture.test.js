@@ -37,11 +37,11 @@ test('a failed save is reported, and the next one works', async () => {
   const { ext, page } = setup();
   const all = ids('w', 1, 40);
 
-  ext.storage.failNextSet = 'QUOTA_BYTES quota exceeded';
+  ext.storage.failNextSet = 'disk full';
   const [failed] = await page.browse(inventoryPath('weapon', 1), listPage('weapon', all, 1));
 
   assert.strictEqual(failed.ok, false);
-  assert.strictEqual(ext.data.last_error.message, 'QUOTA_BYTES quota exceeded');
+  assert.strictEqual(ext.data.last_error.message, 'disk full');
 
   const [next] = await page.browse(inventoryPath('weapon', 2), listPage('weapon', all, 2));
 

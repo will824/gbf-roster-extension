@@ -157,7 +157,7 @@ If saving fails, the viewer shows the error until the next successful save.
 
 ## Importing
 
-**Roster files.** The Import button accepts roster exports, including versions 1.1.0 and 1.2.0. Items you already have are never changed. An item needs an instance ID and a master ID. Invalid numeric stats become 0 for inventory and stash items. Crate items keep their place, quantity, and unknown stats. The viewer reports `N added, N already there, N skipped`.
+**Roster files.** The Import button accepts roster exports, including versions 1.1.0, 1.2.0 and 1.3.0. Items you already have are never changed. An item needs an instance ID and a master ID. Invalid numeric stats become 0 for inventory and stash items. Crate items keep their place, quantity, and unknown stats. The viewer reports `N added, N already there, N skipped`.
 
 **Database files** replace a table only if the new one has at least one row with a numeric ID. Otherwise the saved table is kept, and the viewer says which table was refused and why. Rows without a numeric ID are left out and counted, and the same applies to a sync from gbf.wiki.
 
@@ -188,7 +188,7 @@ Use **Export DB** to bundle the tables you have and **Import** to restore them l
 
 ```
 gbf-roster-extension/
-├── manifest.json      — MV3 manifest (version 1.2.0)
+├── manifest.json      — MV3 manifest (version 1.3.0)
 ├── background.js      — Service worker: viewer tab, only writer of the roster, scans, DB fetch relay and table checks
 ├── content.js         — MAIN world: XHR + fetch intercept, item parsers, filter detection
 ├── bridge.js          — ISOLATED world: relays captures → chrome.runtime.sendMessage

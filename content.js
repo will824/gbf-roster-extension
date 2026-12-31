@@ -217,19 +217,19 @@
     return Number.isSafeInteger(n) && n >= 0 ? n : null;
   }
 
-  // The page a list response is for. The page asked for stands in only when the
-  // response gives none (or 0), not when it gives something unreadable.
+  // The page a list response is for: the one asked for, or null when the response
+  // names another one or something unreadable. It may give none (or 0).
   function toPage(value, asked) {
     if (value === undefined || value === null || value === '') return asked;
     const n = toCount(value);
-    return n === 0 ? asked : n;
+    return n === 0 || n === asked ? asked : null;
   }
 
   // Returns true if a meaningful in-game filter is active.
   //
   // options.filter: object of bitmask strings keyed by index.
-  //   All values are "000..." when no filter is active.
-  //   Any non-zero digit in any key means a filter is set.
+  //   Without a filter every value is "000...", 0 or an empty list.
+  //   Any other value, an empty string included, may be a filter.
   // options.rarity: '1'=N, '2'=R, '3'=SR, '4'=SSR; '' / absent = no rarity filter.
   // Every inventory and stash page has a filter object with keys: without one
   // there is no telling whether the list is filtered, so it counts as filtered.
@@ -238,8 +238,8 @@
     if (!f || typeof f !== 'object' || Array.isArray(f) || !Object.keys(f).length) return true;
     // Rarity filter
     if (options.rarity && options.rarity !== '0' && options.rarity !== '') return true;
-    // Any filter key with a non-zero digit
-    return Object.values(f).some(v => /[^0]/.test(String(v)));
+    return !Object.values(f).every(v =>
+      v === 0 || (typeof v === 'string' && /^0+$/.test(v)) || (Array.isArray(v) && !v.length));
   }
 
   // ── Values of a row ──────────────────────────────────────────────────────────

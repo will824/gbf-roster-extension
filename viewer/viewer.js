@@ -465,7 +465,8 @@ function scanStatus(category, place) {
     } else if (scan.count == null) {
       text = `${pages}, but the game gave no item total — open page 1 to scan again`;
     } else {
-      text = `${pages}, but only ${scan.ids.length} of ${scan.count} items — open page 1 to scan again`;
+      const ids = scan.ids || Object.values(scan.seen || {}).flatMap(page => page.ids);   // `ids`: before 1.3.0
+      text = `${pages}, but only ${ids.length} of ${scan.count} items — open page 1 to scan again`;
     }
   }
   return { text, state: 'incomplete' };

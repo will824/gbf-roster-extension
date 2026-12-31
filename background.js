@@ -18,6 +18,7 @@ const WIKI_ORIGIN = 'https://gbf.wiki';
 const CATEGORIES  = ['characters', 'weapons', 'summons'];
 const PLACE_RE    = /^(inventory|stash:[\w-]+)$/;
 const CRATE_ID_RE = /^crate:\d{1,20}$/;
+const PAGE_SIZE       = 20;    // inventory and stash lists
 const CRATE_PAGE_SIZE = 10;
 const MAX_PICKUP_IDS = 1000;
 const SCAN_TTL_MS = 60 * 60 * 1000;
@@ -349,7 +350,7 @@ function readSaved(category, saved) {
     const i = index.get(key);
     if (i === undefined) {
       index.set(key, items.length);
-      items.push({ ...item, instance_id });
+      items.push(item.instance_id === instance_id ? item : { ...item, instance_id });
     } else {
       items[i] = { ...mergeCopies(category, items[i], item), instance_id };
     }
@@ -404,33 +405,54 @@ function upsertItems(category, stored, incoming, place, now) {
 
 // The scan of one category and place after an unfiltered list page, or null
 // when there is none. Page 1 starts a scan; the other pages may come in any
-// order, as long as the list they belong to has not changed.
+// order, and again. `seen` keeps the IDs of each page and when it was seen.
+//
+// A page seen before with other IDs, or an ID known from another page, means
+// that the list has changed, and nothing tells which of the older pages still
+// hold: they all go, and only page 1 starts again at once.
 function advanceScan(previous, { current, last, count, sort }, ids, now) {
-  let scan = previous && now - previous.start <= SCAN_TTL_MS ? previous : null;
+  const same = previous && previous.last === last && previous.count === count && previous.sort === sort;
 
-  if (current === 1) {
-    scan = { start: now, last, count, sort, pages: [], ids: [], completed_at: 0 };
-  } else if (scan && (scan.last !== last || scan.count !== count || scan.sort !== sort)) {
-    scan = null;
+  // Only page 1 starts another scan after a complete one
+  if (previous?.completed_at && current !== 1) {
+    if (!same || now - previous.start > SCAN_TTL_MS) return null;
+    return { ...previous, pages: [...new Set([...previous.pages, current])] };
   }
-  if (!scan) return null;
+
+  // Versions before 1.3.0 did not keep the IDs by page: their open scans have no `seen`
+  const known = same && !previous.completed_at ? Object.entries(previous.seen || {}) : [];
+  const older = known.filter(([, page]) => now - page.at <= SCAN_TTL_MS);
+  const on    = new Map(older.flatMap(([n, page]) => page.ids.map(id => [id, Number(n)])));
+  const again = older.find(([n]) => Number(n) === current)?.[1];
+  const changed = ids.some(id => on.has(id) && on.get(id) !== current)
+    || (again && (again.ids.length !== ids.length || !ids.every(id => on.has(id))));
+
+  const seen = { ...(changed ? {} : Object.fromEntries(older)), [current]: { at: now, ids } };
+  if (!seen[1]) return null;
 
   return {
-    ...scan,
-    pages: [...new Set([...scan.pages, current])],
-    ids:   scan.completed_at ? [] : [...new Set([...scan.ids, ...ids])],
+    start: Math.min(...Object.values(seen).map(page => page.at)),
+    last, count, sort, seen,
+    pages: Object.keys(seen).map(Number),
+    completed_at: 0,
   };
 }
 
-function hasSeenEverything({ last, count, pages, ids }) {
+// Every page seen, no ID on two of them, and as many IDs as the game counts
+function hasSeenEverything({ last, count, seen }) {
   if (!(last > 0) || !(count > 0)) return false;
-  const pagesSeen = pages.filter(p => Number.isInteger(p) && p >= 1 && p <= last).length;
-  return pagesSeen === last && ids.length >= count;
+  for (let n = 1; n <= last; n++) if (!seen[n]) return false;
+  const ids = seenIds(seen);
+  return ids.length === count && new Set(ids).size === count;
+}
+
+function seenIds(seen) {
+  return Object.values(seen).flatMap(page => page.ids);
 }
 
 // Drop the items of one place that a complete scan did not find.
 function pruneUnseen(items, place, scan) {
-  const seen = new Set(scan.ids);
+  const seen = new Set(seenIds(scan.seen));
   return items.filter(item =>
     placeOf(item) !== place
     || seen.has(item.instance_id)
@@ -443,10 +465,17 @@ function isCount(n) {
   return Number.isInteger(n) && n >= 0;
 }
 
-function completeCratePage({ current, last, count }, items) {
-  if (count === 0) return current === 1 && last === 0 && items.length === 0;
-  if (count === null || last !== Math.ceil(count / CRATE_PAGE_SIZE) || current > last) return false;
-  const expected = Math.min(CRATE_PAGE_SIZE, count - (current - 1) * CRATE_PAGE_SIZE);
+// Whether the numbers of a list page fit each other and its rows. Any other
+// page is no evidence, neither for a scan nor for an empty list.
+function isConsistent(place, { current, last, count }, items) {
+  if (![current, last, count].every(isCount)) return false;
+  const crate = isCratePlace(place);
+  if (count === 0) return current === 1 && items.length === 0 && (last === 0 || (last === 1 && !crate));
+
+  const size = crate ? CRATE_PAGE_SIZE : PAGE_SIZE;
+  if (last !== Math.ceil(count / size) || current < 1 || current > last) return false;
+  const expected = Math.min(size, count - (current - 1) * size);
+  if (!crate) return items.length <= expected;
   return items.length === expected && new Set(items.map(item => item.instance_id)).size === expected;
 }
 
@@ -462,18 +491,33 @@ function pickupKey(id) {
 }
 
 async function handlePickup(ids) {
-  const res = await chrome.storage.local.get(['weapons', 'summons', 'sync_enabled']);
+  const res = await chrome.storage.local.get(['weapons', 'summons', 'scans', 'sync_enabled']);
   if (res.sync_enabled === false) return;
 
   const received = new Set(ids);
   await chrome.storage.session.set(Object.fromEntries(ids.map(id => [pickupKey(id), true])));
 
   const update = {};
+  const changed = [];
+  let removed = 0;
   for (const category of ['weapons', 'summons']) {
     const items = readSaved(category, res[category]);
     const kept = items.filter(item => !isCratePlace(item.place) || !received.has(item.instance_id));
-    if (kept.length !== items.length) update[category] = kept;
+    if (kept.length === items.length) continue;
+    update[category] = kept;
+    changed.push(category);
+    removed += items.length - kept.length;
   }
+
+  // The gift left the crate and its item is in the inventory now: pages seen
+  // before that do not describe these lists any more. A gift that was never
+  // saved can be of either category.
+  const lists = (removed < received.size ? ['weapons', 'summons'] : changed)
+    .flatMap(category => ['inventory', 'crate:list', 'crate:term'].map(place => `${category}/${place}`));
+  const scans = Object.entries(res.scans || {});
+  const kept  = scans.filter(([key, scan]) => scan.completed_at || !lists.includes(key));
+  if (kept.length < scans.length) update.scans = Object.fromEntries(kept);
+
   if (Object.keys(update).length) {
     await chrome.storage.local.set({ ...update, last_updated: Date.now(), last_error: null });
   }
@@ -518,17 +562,17 @@ async function handleItems({ category, items, place = null, pagination, filtered
 
   // A filtered page covers a subset of the list, so it never touches the scan.
   if (place && pagination && !filtered) {
-    const { current, last, count } = pagination;
+    const { count } = pagination;
     const key      = `${category}/${place}`;
     const scans    = { ...res.scans };
     const totals   = { ...res.totals, [category]: { ...res.totals?.[category] } };
-    const readable = [current, last, count].every(isCount) && (!crate || completeCratePage(pagination, items));
-    if (readable) totals[category][place] = count;
+    const consistent = isConsistent(place, pagination, items);
+    if (consistent) totals[category][place] = count;
 
-    if (!readable) {
+    if (!consistent) {
       // A page that cannot be compared with the scan ends it.
       delete scans[key];
-    } else if (place !== 'inventory' && current === 1 && count === 0 && items.length === 0) {
+    } else if (place !== 'inventory' && count === 0) {
       // A stash or crate category can be emptied by the game saying so.
       list = list.filter(item => placeOf(item) !== place);
       delete scans[key];
@@ -541,7 +585,7 @@ async function handleItems({ category, items, place = null, pagination, filtered
         list = pruneUnseen(list, place, scan);
         if (before > list.length) console.log(`[GBF Roster] Pruned ${before - list.length} ghost ${category}`);
         scan.completed_at = now;
-        scan.ids = [];
+        scan.seen = {};
         if (place === 'inventory') update[`last_full_sync_${category}`] = now;
       }
 

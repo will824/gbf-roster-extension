@@ -158,12 +158,12 @@ test('only a valid empty unfiltered page one empties its crate category and plac
   assert.equal(ext.data.totals.weapons[TERM], 0);
 });
 
-test('a pickup during a scan requires page one again when the next page has a smaller count', async () => {
+test('a pickup during a scan requires page one again', async () => {
   const ext = createExtension({ weapons: [bag, stash, saved(9)] });
   const page = createPage(ext);
   await page.browse('/present/list/1/0/1', crateList(range(10, 19), 12));
   await pickup(page, gift(10));
-  assert.deepEqual(scan(ext)?.pages, [1]);
+  assert.equal(scan(ext), undefined);
   await page.browse('/present/list/1/0/2/0', crateList([gift(21)], 11));
   assert.equal(scan(ext), undefined);
   assert.ok(ids(ext).includes('crate:9'));

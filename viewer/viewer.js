@@ -642,8 +642,75 @@ document.getElementById('search').addEventListener('input', e => {
   searchTimeout = setTimeout(render, SEARCH_DELAY_MS);
 });
 
+// ── Sidebar ────────────────────────────────────────────────────────────────
+// Shown or hidden, there is one set of controls: those the top bar also needs are
+// moved into it, so there are no copies to keep in step.
+// The choice is kept in the page's localStorage, not in chrome.storage: it is not
+// roster data, so it redraws nothing and is not exported.
+const SIDEBAR_KEY = 'sidebar_hidden';
+const MOVED_CONTROLS = {
+  toggle: 'sidebar-btn', tabs: 'tab-group', elements: 'element-filters',
+  search: 'search-wrap', sort: 'sort-select', size: 'size-toggle',
+};
+
+function readSidebarChoice() {
+  try { return localStorage.getItem(SIDEBAR_KEY) === 'yes'; } catch (_) { return false; }
+}
+function saveSidebarChoice() {
+  try { localStorage.setItem(SIDEBAR_KEY, sidebarHidden ? 'yes' : 'no'); } catch (_) { /* not remembered */ }
+}
+let sidebarHidden = readSidebarChoice();
+
+function applySidebar() {
+  const home = sidebarHidden ? 'bar' : 'home';
+  Object.entries(MOVED_CONTROLS).forEach(([slot, id]) => {
+    document.getElementById(`${home}-${slot}`).appendChild(document.getElementById(id));
+  });
+  document.getElementById('sidebar').classList.toggle('hidden', sidebarHidden);
+  document.getElementById('topbar').classList.toggle('hidden', !sidebarHidden);
+  document.getElementById('sidebar-btn').setAttribute('aria-expanded', String(!sidebarHidden));
+  updateFilterSummary();
+}
+
+// What only the sidebar can set, in words. Element, search and sort stay in
+// sight in the top bar, so they are not listed.
+function sidebarFilters() {
+  return [
+    ...[activeType, activeRace, activeWeapon, activeSeries].filter(v => v !== 'all'),
+    ...(activeEvo !== 'all' ? [`${activeEvo}★`] : []),
+    ...(activeRarity !== 'all' ? [activeRarity] : []),
+    ...(activeExtra.has('used') ? ['In use'] : []),
+    ...(activeExtra.has('ring') ? ['Ring'] : []),
+    ...['inventory', 'stash', 'crate'].filter(place => activePlaces.has(place)).map(capitalize),
+  ];
+}
+
+// The button's label, the line under the top bar, and the menus that are filtering
+function updateFilterSummary() {
+  const names = sidebarFilters();
+  document.getElementById('sidebar-btn-label').textContent =
+    !sidebarHidden ? 'Hide filters' : names.length ? `Filters (${names.length})` : 'Filters';
+  const line = document.getElementById('filtered-line');
+  line.textContent = names.length ? `Filtered by: ${names.join(' · ')}` : '';
+  line.classList.toggle('hidden', !sidebarHidden || !names.length);
+  [['evo-select', activeEvo], ['rarity-select', activeRarity], ['series-select', activeSeries],
+   ['type-select', activeType], ['char-type-select', activeType], ['char-race-select', activeRace],
+   ['char-weapon-select', activeWeapon]]
+    .forEach(([id, value]) => document.getElementById(id).classList.toggle('on', value !== 'all'));
+}
+
+document.getElementById('sidebar-btn').addEventListener('click', () => {
+  sidebarHidden = !sidebarHidden;
+  keepInPlace(firstVisibleCard(), applySidebar);
+  saveSidebarChoice();
+  // Moving a button takes the focus from it
+  document.getElementById('sidebar-btn').focus({ preventScroll: true });
+});
+applySidebar();
+
 // ── Keeping the place in a long list ───────────────────────────────────────
-// Opening or closing the detail panel changes how many cards fit in a row. `anchor` is kept where it was on screen.
+// Opening the detail panel or hiding the sidebar changes how many cards fit in a
+// row. `anchor` is kept where it was on screen.
 function keepInPlace(anchor, change) {
   const top = anchor?.getBoundingClientRect?.().top;
   change();
@@ -651,7 +718,7 @@ function keepInPlace(anchor, change) {
   window.scrollBy(0, anchor.getBoundingClientRect().top - top);
 }
 
-const STICKY_HEIGHT = 120;   // header
+const STICKY_HEIGHT = 120;   // header and top bar
 function inView(card) {
   const box = card.getBoundingClientRect?.();
   return !!box && box.bottom > STICKY_HEIGHT && box.top < window.innerHeight;
@@ -730,6 +797,7 @@ function rebuildDynamicFilters() {
 // ── Render ─────────────────────────────────────────────────────────────────
 function render() {
   clearTimeout(searchTimeout);   // this draw already uses what was typed
+  updateFilterSummary();         // every change of a filter ends here
   const grid       = document.getElementById('grid');
   const countLabel = document.getElementById('count-label');
   document.getElementById('section-label').textContent = activeTab.charAt(0).toUpperCase() + activeTab.slice(1);

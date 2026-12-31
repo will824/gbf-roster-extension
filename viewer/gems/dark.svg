@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <defs>
+    <radialGradient id="orb" cx=".36" cy=".28" r=".85"><stop offset="0" stop-color="#dca6ff"/><stop offset=".5" stop-color="#7c36c8"/><stop offset="1" stop-color="#2c0a58"/></radialGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff2c4"/><stop offset=".5" stop-color="#b98d3c"/><stop offset="1" stop-color="#6b4a17"/></linearGradient>
+  </defs>
+  <circle cx="24" cy="24" r="23" fill="url(#rim)"/>
+  <circle cx="24" cy="24" r="20.6" fill="url(#orb)" stroke="#0006" stroke-width="1"/>
+  <g transform="translate(24 24) scale(.84) translate(-24 -24)" fill="#fff" style="filter:drop-shadow(0 1px 1px #2c0a58)"><path d="M29.5 8.7A15.8 15.8 0 1 0 39.3 28 12.6 12.6 0 0 1 29.5 8.7z"/><path d="m34 12.5 1.2 3.3 3.3 1.2-3.3 1.2-1.2 3.3-1.2-3.3-3.3-1.2 3.3-1.2z"/></g>
+  <path d="M8 19a17 17 0 0 1 32 0c-9-5-23-5-32 0z" fill="#fff" opacity=".16"/>
+</svg>

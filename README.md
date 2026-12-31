@@ -135,7 +135,7 @@ A scan covers one category in one place. For weapons and summons, the inventory,
 
 - The crate's **Everything** tab and filtered pages add and update weapons and summons. For a scan, use the unfiltered **Weapons** or **Summons** list. Gifts with and without a time limit are scanned separately.
 - A complete crate scan removes missing gifts from that category and crate tab. If its unfiltered first page reports an empty list, the viewer clears that category and tab. Inventory and stash items have their own scans.
-- While syncing, a confirmed pick-up removes the gift from the viewer. Browse the inventory page where it lands to capture the item under its new ID. A pick-up during a scan of the crate or of the inventory ends that scan: start again from page 1. If capture was paused when you picked up the item, scan the crate again to remove the stale gift.
+- While syncing, a confirmed pick-up, of single gifts or with **Receive all**, removes the gifts from the viewer. Browse the inventory page where an item lands to capture it under its new ID. A pick-up during a scan of the crate or of the inventory ends that scan: start again from page 1. If capture was paused when you picked up the item, scan the crate again to remove the stale gift.
 
 Party and weapon enhancement material screens add and update your items without moving or removing them. When a list shows only some details of an item, the others stay as they were saved. Other lists, such as support summons, are ignored.
 
@@ -152,7 +152,7 @@ The viewer shows the status of each scan:
 | `The last page captured was filtered — it does not count towards a scan` | Turn the in-game filter off to scan |
 | `Last full sync: <date>` | Timestamp of the most recent complete inventory scan |
 
-If saving the roster fails, the viewer shows the error until the next successful save of the roster. The notice can be lost in one case: the browser's 10 MB for the extension are completely full, with no room left even for the message, and you close the browser. It covers captures, roster imports and Clear, not the database: a failed database import or sync shows only a short message.
+If saving the roster fails, the viewer shows the error until the next successful save of the roster. The notice can be lost in one case: the browser's 10 MB for the extension have too little room left for the message, even if they are not completely full, and you close the browser. It covers captures, roster imports and Clear, not the database: a failed database import or sync shows only a short message.
 
 **Pause** in the viewer's header stops capturing in every game tab. An answer to a request the game sent before or during the pause is not saved after you resume either: open that page again. The same goes for a list requested in the first moments of a game tab, before the extension knows whether it is paused.
 

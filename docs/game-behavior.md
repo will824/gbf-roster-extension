@@ -255,7 +255,14 @@ Lists of support summons and `candidate_npc` may show items the player does not 
 
 ## 12. Rules for tools that keep a copy of the roster
 
-1. Only a complete, unfiltered pass over one list proves that an item is gone from **that** list: every page seen, no ID twice, as many IDs as `count`.
+1. An item that is missing from a list with pages is gone from **that** list only after a complete, unfiltered pass: every page seen, no ID
+   twice, as many IDs as `count`. Two other answers prove that items are gone:
+   - **A confirmed crate pick-up**: a successful answer of one of the three `POST` paths in section 8. The gifts in `presents` have left the
+     crate, if `already_received` and `expired_present` are empty lists (after "Receive all" they may also be missing) and every gift has a
+     readable `id` and `item_kind_id`. It says nothing about the inventory list.
+   - **A list the game itself reports as empty**: an unfiltered list of one stash, or of the weapons or the summons of one crate tab, with no
+     rows, `count: 0`, page 1 and `last: 0` (for a stash also `last: 1`). Only that list is empty then. An empty **inventory** list proves
+     nothing.
 2. One item leaving and another arriving during the pass leaves `count` unchanged. A page seen again with other IDs, or an ID on two pages, shows it.
 3. Party and material lists prove nothing about where an item is or what is missing.
 4. Numbers that contradict each other prove nothing. Keep an item too long rather than delete an owned one.

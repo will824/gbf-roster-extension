@@ -194,3 +194,53 @@ test('names stay out of the exported file', async () => {
   assert.deepEqual(Object.keys(ui.downloads[0]), ['type', 'exported_at', 'characters', 'weapons', 'summons']);
   assert.doesNotMatch(JSON.stringify(ui.downloads[0]), /My swords/);
 });
+
+const places = ui => ui.get('place-filters').classList.contains('hidden') ? null
+  : ui.get('place-filters').querySelectorAll('[data-place]').filter(p => !p.classList.contains('hidden')).map(p => p.dataset.place);
+const stashed = () => data().weapons.filter(i => i.place?.startsWith('stash:'));
+
+test('a tab with items in stashes only offers Stash, if there are stashes to choose from', async () => {
+  const ui = await open({ ...data(), weapons: stashed() });
+  assert.deepEqual([places(ui), names(ui), count(ui)], [['stash'], [], 6]);
+  ui.click('[data-place="stash"]');
+  assert.deepEqual(names(ui), ['1', '3 · My swords', `10 · ${HTML}`, 'Other']);
+  pill(ui, '3 · My swords').click();
+  assert.deepEqual(tags(ui), ['Stash 3', 'Stash 3']);
+
+  // one numbered stash and Other are two
+  ui.change({ weapons: [item('b', '4000002'), item('x', '3000001')] });
+  assert.deepEqual([places(ui), names(ui), on(ui), count(ui)], [['stash'], ['3 · My swords', 'Other'], ['3 · My swords'], 1]);
+  // one alone is no choice, and neither are stashes without a number
+  ui.change({ weapons: [item('b', '4000002'), item('d', '4000002')] });
+  assert.deepEqual([places(ui), names(ui), count(ui)], [null, [], 2]);
+  ui.change({ weapons: [item('x', '3000001'), item('y', '3000002')] });
+  assert.deepEqual([places(ui), names(ui), count(ui)], [null, [], 2]);
+  ui.change({ weapons: [] });
+  assert.equal(places(ui), null);
+  // an item that is in no stash is not one of Other
+  ui.change({ weapons: [item('bag'), item('b', '4000002'), item('c', '4000006')] });
+  ui.click('[data-place="stash"]');
+  assert.deepEqual([places(ui), names(ui)], [['inventory', 'stash'], ['1', '3 · My swords']]);
+  // one place that is not the stash
+  ui.change({ weapons: [item('bag'), item('bag2')] });
+  assert.equal(places(ui), null);
+});
+
+test('a choice of stashes stays when the last item elsewhere goes, in the sidebar and in the top bar', async () => {
+  for (const hidden of [false, true]) {
+    const ui = await open();
+    ui.click('[data-place="stash"]');
+    ui.click('[data-place="inventory"]');
+    pill(ui, '3 · My swords').click();
+    if (hidden) ui.click('#sidebar-btn');
+    assert.equal(count(ui), 3);
+    ui.change({ weapons: stashed() });
+    assert.deepEqual([places(ui), on(ui), count(ui)], [['stash'], ['3 · My swords'], 2]);
+    assert.equal(ui.find('[data-place="stash"]').getAttribute('aria-pressed'), 'true');
+    assert.equal(ui.find('[data-place="inventory"]').getAttribute('aria-pressed'), 'false');
+    assert.equal(ui.get('stash-filters').parentNode.id, hidden ? 'bar-stashes' : 'home-stashes');
+    assert.equal(ui.get('filtered-line').textContent, 'Filtered by: Stash 3');
+    pill(ui, '1').click();
+    assert.equal(count(ui), 3);
+  }
+});

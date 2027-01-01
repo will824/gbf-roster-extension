@@ -722,9 +722,10 @@ placeFilters.addEventListener('click', e => {
   render();
 });
 
+// Shown if there is something to choose: two places, or two stashes
 function rebuildPlaceFilters(items) {
   const available = new Set(items.map(placeCategory));
-  const hidden = available.size < 2;
+  const hidden = available.size < 2 && stashKeys(items).length < 2;
   placeFilters.classList.toggle('hidden', hidden);
   if (hidden) activePlaces.clear();
   placeFilters.querySelectorAll('[data-place]').forEach(pill => {
@@ -756,10 +757,13 @@ function stashKey(item) { return stashInfo(activeTab, placeOf(item)) ? placeOf(i
 function stashNumber(key) { return stashInfo(activeTab, key)?.no ?? Infinity; }
 function byStashNumber(a, b) { return stashNumber(a) - stashNumber(b) || a.localeCompare(b); }
 
+function stashKeys(items) {
+  const found = [...new Set(items.filter(isStashed).map(stashKey))].sort(byStashNumber);
+  return found[0] === OTHER_STASHES ? [] : found;   // with no number known there is nothing to choose
+}
+
 function rebuildStashFilters() {
-  const items = activePlaces.has('stash') ? (roster[activeTab] || []).filter(isStashed) : [];
-  const found = [...new Set(items.map(stashKey))].sort(byStashNumber);
-  const keys  = found[0] === OTHER_STASHES ? [] : found;   // with no number known there is nothing to choose
+  const keys = activePlaces.has('stash') ? stashKeys(roster[activeTab] || []) : [];
   activeStashes.forEach(key => { if (!keys.includes(key)) activeStashes.delete(key); });
 
   const focused = stashFilters.contains?.(document.activeElement) && document.activeElement.dataset.stash;

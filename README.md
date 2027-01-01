@@ -40,8 +40,8 @@ A Chrome Extension (Manifest V3) that passively captures your Granblue Fantasy c
 
 - **Characters** — character type, race, weapon speciality, and the **Ring** pill for characters with the NPC augment (star ring) unlocked
 - **Weapons** — weapon type (Sword, Dagger, Axe, etc.)
-- **Weapons and Summons** — series from the database and **Inventory**, **Stash**, and **Crate** place pills. The pills appear when the tab has items in at least two places, with a pill for each place represented. Select one or more to show items in any selected place. With no pills selected, items from every place are shown.
-- **Stashes** — while **Stash** is selected, there is a pill for each stash with items in this tab, such as `3 · My swords`. Select one or more; with none selected, all stashes are shown. Stashes whose number is not known yet share the pill **Other**. A long name is cut short; hover over it to read it all.
+- **Weapons and Summons** — series from the database and **Inventory**, **Stash**, and **Crate** place pills. The pills appear when the tab has items in at least two places, with a pill for each place represented. If all its items are in stashes, **Stash** appears alone as soon as there are at least two stash pills to choose from. Select one or more to show items in any selected place. With no pills selected, items from every place are shown.
+- **Stashes** — while **Stash** is selected, there is a pill for each stash with items in this tab, such as `3 · My swords`. Select one or more; with none selected, all stashes are shown. Stashes whose number is not known yet share the pill **Other**. A name that does not fit is cut short; hover over it to read all that is saved. Names of more than 60 characters are shortened when they are saved, so their end is not shown anywhere.
 
 When a roster-based dropdown loses its selected option, it returns to "All". When a selected place runs out of items, its pill turns off. All place selections clear if the pills are hidden. Selected stashes clear when **Stash** is turned off, the tab changes, or the stash has no items left.
 
@@ -132,7 +132,7 @@ A scan covers one category in one place. For weapons and summons, the inventory,
 - Moving an item moves it in the viewer the next time you see it in its new place. If you complete an inventory scan before opening the stash you moved it to, it disappears until you open that stash.
 - If you empty a stash, open it: its items are removed. An empty inventory list never removes anything.
 - The number, the name and the item count of each stash come from the game's stash screen, and from the list it shows when you move items. After you rename a stash, open one of them again. Until then the viewer shows only `Stash`. The game's default name, such as "Weapon Stash", is left out.
-- Names and counts are for display only. They never add, move or remove an item and do not count towards a scan. The viewer uses the count only to name a stash you have not opened yet: `Stash 5 · Rusty: 285 items, not opened yet`.
+- Names and counts are for display only. They never add, move or remove an item and do not count towards a scan. The viewer uses the count only to name a stash you have not opened yet: `Stash 5 · Rusty: 285 items, not opened yet`. Once you have opened a stash and it was empty, the viewer says nothing about it, whatever the older count says. If you fill it again later, it is mentioned again after you open one of its pages.
 - Exported files hold no stash names. Items keep the place they were in, and the names come back when you open the stash screen.
 
 **Crate**
@@ -145,7 +145,7 @@ Party and weapon enhancement material screens add and update your items without 
 
 Items saved by version 1.1.0 have no place and count as inventory items. If some of them are in a stash, open the stash before you complete an inventory scan; otherwise they are removed and come back when you next open it.
 
-Above the cards the viewer sums up the scans of the tab in at most two lines (more only when a warning needs the room in a very narrow list). A text that does not fit is cut short; hover over it to read it all. Lists without a complete scan are nothing to worry about: their items are shown like any others.
+Above the cards the viewer sums up the scans of the tab in at most two lines (more only when a warning needs the room in a very narrow list). A text that does not fit is cut short; hover over it to read it all. Stashes you have not opened yet are mentioned even before the first item is captured. Lists without a complete scan are nothing to worry about: their items are shown like any others.
 
 | Message | Meaning |
 |---|---|
@@ -153,7 +153,7 @@ Above the cards the viewer sums up the scans of the tab in at most two lines (mo
 | `Stash 3 · My swords: 3 of 12 pages` | A scan is running; more pages have to be seen. With several, the latest is shown and the others are counted (`+2 more`) |
 | `✓ All captured — scroll again for new items` | The last scan of the inventory is complete. Other complete lists say so in the details |
 | `Fully scanned: Crate, 3 stashes` | Nothing is missing. Click for the details |
-| `Paused: nothing is being saved` | Capture is paused |
+| `Paused: nothing is being saved` | Capture is paused. An empty roster says so too, and how to resume. Importing a file still works |
 | `The last page captured was filtered — it does not count towards a scan` | Turn the in-game filter off to scan |
 | `⚠ N saved items may no longer exist - scan all pages to clean up` | More items are saved than the game says the list holds |
 | `Last full sync: <date>` | Timestamp of the most recent complete inventory scan |
@@ -216,7 +216,7 @@ gbf-roster-extension/
 │   ├── viewer.css     — Dark GBF-themed styles
 │   ├── gems/          — The six element gems (our own SVG drawings)
 │   └── fonts/         — Cinzel and Rajdhani (WOFF2) with their OFL licences
-├── docs/              # How the game behaves, for developers
+├── docs/              — How the game behaves, for developers
 ├── icons/
 │   └── icon16/48/128.png
 └── tests/             — Automated tests, not part of the extension

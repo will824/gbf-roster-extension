@@ -359,9 +359,11 @@ async function loadFromStorage() {
   redraw();
 }
 
+const hasRoster = () => Object.values(roster).some(items => items.length > 0);
+
 // The roster, or the empty state while there is none
 function showContent() {
-  const hasData = roster.characters.length || roster.weapons.length || roster.summons.length;
+  const hasData = hasRoster();
   document.getElementById('empty-state').style.display = hasData ? 'none' : '';
   document.getElementById('content').style.display     = hasData ? ''     : 'none';
   if (!hasData) closeDetail();
@@ -377,6 +379,8 @@ function applySyncToggleUI(enabled) {
   document.getElementById('sync-icon-off').style.display = enabled ? 'none' : '';
   label.textContent = enabled ? 'Syncing' : 'Paused';
   btn.classList.toggle('paused', !enabled);
+  document.getElementById('empty-syncing').classList.toggle('hidden', !enabled);
+  document.getElementById('empty-paused').classList.toggle('hidden', enabled);
   // while paused, neither asks for anything to be opened in the game
   updatePageInfo();
   if (detail) fillDetailBody();
@@ -585,6 +589,8 @@ function updatePageInfo() {
     el.classList.toggle('hidden', !text);
   };
   const lists   = listsOf(activeTab);
+  // without a roster only if there is something to say, such as a stash to open
+  document.getElementById('section-header').classList.toggle('hidden', !hasRoster() && !lists.length);
   const running = lists.filter(list => list.state === 'running' && syncOn).sort((a, b) => b.at - a.at);
   const surplus = lists.filter(list => list.surplus);
 

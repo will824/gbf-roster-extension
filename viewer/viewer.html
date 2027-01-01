@@ -216,31 +216,39 @@
       </aside>
 
       <main>
+        <!-- ── TITLE and the state of the scans, above the cards or the empty state ── -->
+        <div class="section-header hidden" id="section-header">
+          <div class="section-line">
+            <h2 id="section-label">Characters</h2>
+            <span class="count-label" id="count-label"></span>
+            <span class="scan-note warning" id="scan-warning"></span>
+            <span class="page-info complete" id="page-info"></span>
+            <span class="page-info" id="last-full-sync"></span>
+          </div>
+          <div class="section-line" id="scan-line">
+            <span class="scan-note running hidden" id="scan-running"><span id="scan-running-place"></span><span id="scan-running-pages"></span></span>
+            <button type="button" class="scan-summary hidden" id="scan-summary" aria-expanded="false" aria-controls="scan-details"><span id="scan-summary-text"></span></button>
+            <span class="scan-note" id="scan-filtered"></span>
+          </div>
+          <div class="scan-details hidden" id="scan-details" role="group" aria-label="Scans"></div>
+        </div>
+
         <!-- ── EMPTY STATE (before any data) ── -->
-        <div id="empty-state" class="empty-state">
+        <div id="empty-state" class="empty-state" style="display:none">
           <div class="empty-gems" aria-hidden="true"><span class="gem fire"></span><span class="gem water"></span><span class="gem earth"></span><span class="gem wind"></span><span class="gem light"></span><span class="gem dark"></span></div>
           <h2>No roster data yet</h2>
-          <p>Open <a href="https://game.granbluefantasy.jp" target="_blank">Granblue Fantasy</a> in another tab<br>and browse your Characters, Weapons or Summons.<br>Your inventory will appear here automatically.</p>
-          <div class="empty-hint">Or import a previously exported JSON file.</div>
+          <div id="empty-syncing">
+            <p>Open <a href="https://game.granbluefantasy.jp" target="_blank">Granblue Fantasy</a> in another tab<br>and browse your Characters, Weapons or Summons.<br>Your inventory will appear here automatically.</p>
+            <div class="empty-hint">Or import a previously exported JSON file.</div>
+          </div>
+          <div id="empty-paused" class="hidden">
+            <p>Sync is paused: nothing from the game is being saved.<br>Click the sync button at the top to resume,<br>then browse your Characters, Weapons or Summons in <a href="https://game.granbluefantasy.jp" target="_blank">Granblue Fantasy</a>.</p>
+            <div class="empty-hint">You can still import a previously exported JSON file.</div>
+          </div>
         </div>
 
         <!-- ── MAIN CONTENT ── -->
         <div id="content" style="display:none">
-          <div class="section-header">
-            <div class="section-line">
-              <h2 id="section-label">Characters</h2>
-              <span class="count-label" id="count-label"></span>
-              <span class="scan-note warning" id="scan-warning"></span>
-              <span class="page-info complete" id="page-info"></span>
-              <span class="page-info" id="last-full-sync"></span>
-            </div>
-            <div class="section-line" id="scan-line">
-              <span class="scan-note running hidden" id="scan-running"><span id="scan-running-place"></span><span id="scan-running-pages"></span></span>
-              <button type="button" class="scan-summary hidden" id="scan-summary" aria-expanded="false" aria-controls="scan-details"><span id="scan-summary-text"></span></button>
-              <span class="scan-note" id="scan-filtered"></span>
-            </div>
-            <div class="scan-details hidden" id="scan-details" role="group" aria-label="Scans"></div>
-          </div>
           <div class="grid" id="grid"></div>
         </div>
       </main>

@@ -505,7 +505,7 @@ const PLACE_ORDER = ['inventory', 'crate:list', 'crate:term'];   // then the sta
 
 // The lists of a category there is something to say about. The game's count of a
 // stash only tells that there is something to open: it is never compared with the
-// saved items.
+// saved items, and it is older than the list of a stash that was seen empty.
 function listsOf(category) {
   const saved = {};
   (roster[category] || []).forEach(i => { saved[placeOf(i)] = (saved[placeOf(i)] || 0) + 1; });
@@ -523,6 +523,7 @@ function listsOf(category) {
     const stash = place.startsWith('stash:');
     const count = (stash && stashInfo(category, place)?.count) || 0;
     const scan  = scanState(category, place);
+    if (stash && total === 0 && !saved[place] && scan.state !== 'running') return [];
     const opened = saved[place] || total !== undefined || scans[`${category}/${place}`];
     if (!saved[place] && !total && !count && !scans[`${category}/${place}`]) return [];
     return [{

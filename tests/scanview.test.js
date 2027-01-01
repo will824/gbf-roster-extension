@@ -192,3 +192,27 @@ test('the count of the game is never held against the saved items', async () => 
   assert.equal(shown(ui, 'scan-warning'), null);
   assert.deepEqual(rows(ui).slice(2, 5).map(text => /✓ All captured/.test(text)), [true, true, true]);
 });
+
+test('a stash whose own list was seen empty is not mentioned, whatever the older count of the stash screen says', async () => {
+  const ui = await open(data({ totals: { weapons: { 'stash:44': 0 } } }));
+  assert.equal(line(ui), 'Not fully scanned yet: Inventory, Crate, 4 stashes');
+  assert.doesNotMatch(rows(ui).join(), /Rusty/);
+  assert.equal(rows(ui).at(-1), 'Stash 6 · One: 1 item, not opened yet', 'no page of this one was seen');
+
+  // the last item of a stash went to the inventory, then the empty stash was opened
+  const one = { stashes: { weapons: { 41: NAMES.weapons[41] } }, scans: of({ inventory: done }) };
+  ui.change({ ...one, weapons: [...items('inventory', 3), ...items('stash:41', 1)], totals: {} });
+  assert.equal(line(ui), 'Not fully scanned yet: Stash 1');
+  ui.change({ ...one, weapons: items('inventory', 4), totals: { weapons: { 'stash:41': 0 } } });
+  assert.equal(line(ui), null);
+  assert.equal(rows(ui).length, 1);
+
+  // a stash without a known number, and one that has items again
+  ui.change({ stashes: {}, totals: { weapons: { 'stash:99': 0 } } });
+  assert.equal(line(ui), null);
+  ui.change({ ...one, weapons: [...items('inventory', 3), ...items('stash:41', 1)], totals: { weapons: { 'stash:41': 0 } } });
+  assert.equal(line(ui), 'Not fully scanned yet: Stash 1');
+  assert.match(shown(ui, 'scan-warning'), /^⚠ Stash 1: 1 saved item /);
+  ui.change({ weapons: items('inventory', 4), scans: of({ inventory: done, 'stash:41': running(1, 3) }) });
+  assert.equal(shown(ui, 'scan-running'), 'Stash 1 · My swords: 1 of 3 pages');
+});
